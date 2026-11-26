@@ -24,6 +24,22 @@ fun buildApiHttpClient(
     .addInterceptor(ResponseMetadataInterceptor(serverClock, onRefreshedToken))
     .build()
 
+/** AI 非流式请求专用客户端：复⽤连接池与公共拦截器，读超时放宽至 180 秒以覆盖上游 120 秒超时。 */
+fun OkHttpClient.forAiNonStream(): OkHttpClient = newBuilder()
+    .callTimeout(0, TimeUnit.MILLISECONDS)
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .writeTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(180, TimeUnit.SECONDS)
+    .build()
+
+/** AI SSE 流式请求专用客户端：关闭 OkHttp 读超时与总超时，由上层 45 秒帧空闲看门狗控制断开。 */
+fun OkHttpClient.forAiStream(): OkHttpClient = newBuilder()
+    .callTimeout(0, TimeUnit.MILLISECONDS)
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .writeTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(0, TimeUnit.MILLISECONDS)
+    .build()
+
 /**
  * 进程级共享 client 的薄壳，风格对齐 `DatabaseProvider`。
  *

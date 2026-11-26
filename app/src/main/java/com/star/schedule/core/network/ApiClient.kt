@@ -1,5 +1,6 @@
 package com.star.schedule.core.network
 
+import java.io.Closeable
 import java.io.IOException
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -17,6 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.ResponseBody
 
 /**
  * 一次请求的静态描述。
@@ -31,7 +33,30 @@ class ApiRequest(
     val authorized: Boolean = true,
     val retryPolicy: RetryPolicy = RetryPolicy.None,
     val requestId: String = UUID.randomUUID().toString(),
+    val headers: Map<String, String> = emptyMap(),
 )
+
+/**
+ * 流式 HTTP 响应句柄，所有权由 [ApiClient.openStream] 移交给调用方。
+ *
+ * 结束或中断读取时必须关闭或调用 [cancel] 释放底层连接。
+ */
+class ApiStream internal constructor(
+    private val response: Response,
+    val body: ResponseBody,
+    val requestId: String?,
+    private val call: Call,
+) : Closeable {
+    override fun close() {
+        response.close()
+    }
+
+    /** 主动取消在途请求并关闭响应体，用于流读取中断或空闲看门狗超时。 */
+    fun cancel() {
+        call.cancel()
+        response.close()
+    }
+}
 
 /**
  * 带鉴权与重试的挂起执行器。
@@ -59,6 +84,93 @@ class ApiClient(
         executeWithRetry(request, deserialize)
     }
 
+    /**
+     * 发起流式请求并在收到 2xx 响应头后返回 [ApiStream]。
+     *
+     * 仅在尚未进入流式传输前（200 之前）收到 401 时允许单飞重注册并重放一次；
+     * 429、5xx 与网络异常一律不自动重试，避免非幂等写/计费请求重复触发。
+     */
+    suspend fun openStream(request: ApiRequest): ApiResult<ApiStream> = withContext(ioDispatcher) {
+        requestError()?.let { return@withContext ApiResult.Failure(it) }
+        var authRetried = false
+        var token = acquireInitialToken(request)
+        if (request.authorized && token == null) {
+            return@withContext ApiResult.Failure(ApiError.Unauthorized(code = "UNAUTHENTICATED"))
+        }
+
+        while (true) {
+            requestError()?.let { return@withContext ApiResult.Failure(it) }
+            val prepared = try {
+                enqueueRequest(request, token)
+            } catch (e: IllegalArgumentException) {
+                return@withContext ApiResult.Failure(
+                    ApiError.Network(IOException("请求地址不合法：${request.path}", e)),
+                )
+            } catch (e: IOException) {
+                return@withContext ApiResult.Failure(ApiError.Network(e))
+            }
+
+            val (call, response) = prepared
+            try {
+                if (request.authorized) {
+                    response.header(ResponseMetadataInterceptor.HEADER_REFRESH_TOKEN)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { onRefreshedToken(token, it) }
+                }
+                val requestId = response.header(CommonHeadersInterceptor.HEADER_REQUEST_ID)
+                if (response.isSuccessful) {
+                    return@withContext ApiResult.Success(
+                        ApiStream(
+                            response = response,
+                            body = response.body,
+                            requestId = requestId,
+                            call = call,
+                        ),
+                    )
+                }
+
+                val error = response.use { resp ->
+                    val rawBody = runCatching { resp.body.string() }.getOrElse { "" }
+                    mapHttpError(resp.code, rawBody, requestId, resp.header(HEADER_RETRY_AFTER))
+                }
+                if (error is ApiError.Banned) onBanned()
+
+                if (error is ApiError.Http && error.status == 401 && request.authorized) {
+                    if (authRetried) {
+                        return@withContext ApiResult.Failure(
+                            ApiError.Unauthorized(error.code, error.requestId),
+                        )
+                    }
+                    authRetried = true
+                    val refreshed = onUnauthorized(token)
+                    if (refreshed == null) {
+                        return@withContext ApiResult.Failure(
+                            ApiError.Unauthorized(error.code, error.requestId),
+                        )
+                    }
+                    token = refreshed
+                    continue
+                }
+                return@withContext ApiResult.Failure(error)
+            } catch (cancel: CancellationException) {
+                call.cancel()
+                response.close()
+                throw cancel
+            } catch (e: IOException) {
+                response.close()
+                return@withContext ApiResult.Failure(ApiError.Network(e))
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        error("Unreachable")
+    }
+
+    private suspend fun acquireInitialToken(request: ApiRequest): String? {
+        if (!request.authorized) return null
+        // 本地没有 token：先注册一次再发，而不是直接失败
+        return tokenProvider() ?: onUnauthorized(null)
+    }
+
     private suspend fun <T> executeWithRetry(
         request: ApiRequest,
         deserialize: (String) -> T,
@@ -67,11 +179,7 @@ class ApiClient(
         var attempt = 0
         var authRetried = false
 
-        var token: String? = if (request.authorized) tokenProvider() else null
-        if (request.authorized && token == null) {
-            // 本地没有 token：先注册一次再发，而不是直接失败
-            token = onUnauthorized(null)
-        }
+        var token: String? = acquireInitialToken(request)
         if (request.authorized && token == null) {
             return ApiResult.Failure(ApiError.Unauthorized(code = "UNAUTHENTICATED"))
         }
@@ -135,31 +243,33 @@ class ApiClient(
         }
     }
 
+    private suspend fun enqueueRequest(request: ApiRequest, token: String?): Pair<Call, Response> {
+        val httpRequest = request.toHttpRequest(token)
+        val call = httpClient.newCall(httpRequest)
+        val response = suspendCancellableCoroutine<Response> { continuation: CancellableContinuation<Response> ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (continuation.isActive) {
+                        continuation.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
+        return call to response
+    }
+
     private suspend fun executeOnce(request: ApiRequest, token: String?): Outcome {
-        val httpRequest = try {
-            request.toHttpRequest(token)
+        val response = try {
+            enqueueRequest(request, token).second
         } catch (e: IllegalArgumentException) {
             return Outcome.Failure(ApiError.Network(IOException("请求地址不合法：${request.path}", e)))
-        }
-
-        val call = httpClient.newCall(httpRequest)
-        val response = try {
-            suspendCancellableCoroutine<Response> { continuation: CancellableContinuation<Response> ->
-                continuation.invokeOnCancellation { call.cancel() }
-                call.enqueue(object : Callback {
-                    override fun onFailure(call: Call, e: IOException) {
-                        if (continuation.isActive) continuation.resumeWithException(e)
-                    }
-
-                    override fun onResponse(call: Call, response: Response) {
-                        if (continuation.isActive) {
-                            continuation.resume(response)
-                        } else {
-                            response.close()
-                        }
-                    }
-                })
-            }
         } catch (e: IOException) {
             return Outcome.Failure(ApiError.Network(e))
         }
@@ -189,6 +299,7 @@ class ApiClient(
         val builder = Request.Builder()
             .url(normalizedBaseUrl + path.trimStart('/'))
             .header(CommonHeadersInterceptor.HEADER_REQUEST_ID, requestId)
+        headers.forEach { (name, value) -> builder.header(name, value) }
         if (token != null) {
             builder.header(HEADER_AUTHORIZATION, "Bearer $token")
         }

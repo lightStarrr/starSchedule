@@ -12,6 +12,8 @@ import com.star.schedule.core.network.ApiUrlValidator
 import com.star.schedule.core.network.ServerClock
 import com.star.schedule.core.network.SharedApiHttpClient
 import com.star.schedule.core.network.buildApiHttpClient
+import com.star.schedule.core.network.forAiNonStream
+import com.star.schedule.core.network.forAiStream
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -25,6 +27,10 @@ object Telemetry {
 
     private var recorder: LaunchRecorder? = null
     private var client: ApiClient? = null
+    private var aiNonStreamClient: ApiClient? = null
+    private var aiStreamClient: ApiClient? = null
+    private var installedBaseUrl: String? = null
+    private var installedSession: DeviceSession? = null
 
     private val startup = TelemetryStartupGate(
         onProcessStart = { recorder?.onProcessStart() },
@@ -90,6 +96,10 @@ object Telemetry {
         )
         session = deviceSession
         client = apiClient
+        installedBaseUrl = baseUrl
+        installedSession = deviceSession
+        aiNonStreamClient = null
+        aiStreamClient = null
 
         recorder = LaunchRecorder(
             queue = queue,
@@ -126,4 +136,24 @@ object Telemetry {
     val isEnabled: Boolean get() = recorder != null
 
     internal fun apiClient(): ApiClient = checkNotNull(client) { "设备网络会话未初始化" }
+
+    internal fun aiApiClient(): ApiClient = aiNonStreamClient ?: synchronized(this) {
+        aiNonStreamClient ?: createAiApiClient(SharedApiHttpClient.get().forAiNonStream())
+            .also { aiNonStreamClient = it }
+    }
+
+    internal fun aiStreamApiClient(): ApiClient = aiStreamClient ?: synchronized(this) {
+        aiStreamClient ?: createAiApiClient(SharedApiHttpClient.get().forAiStream())
+            .also { aiStreamClient = it }
+    }
+
+    private fun createAiApiClient(httpClient: okhttp3.OkHttpClient): ApiClient {
+        val baseUrl = checkNotNull(installedBaseUrl) { "设备网络会话未初始化" }
+        checkNotNull(installedSession) { "设备网络会话未初始化" }
+        return createDeviceApiClient(
+            httpClient = httpClient,
+            baseUrl = baseUrl,
+            session = { installedSession },
+        )
+    }
 }
