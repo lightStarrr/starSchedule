@@ -2,10 +2,15 @@ package com.star.schedule.feature.ai.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 internal data class CloudChatRequestDto(
     @SerialName("messages") val messages: List<CloudChatMessageDto>,
+    @SerialName("tools") val tools: List<CloudToolDto>? = null,
+    @SerialName("tool_choice") val toolChoice: JsonElement? = null,
+    @SerialName("parallel_tool_calls") val parallelToolCalls: Boolean? = null,
     @SerialName("model") val model: String? = null,
     @SerialName("reasoning_effort") val reasoningEffort: String? = null,
     @SerialName("top_p") val topP: Double? = null,
@@ -15,9 +20,42 @@ internal data class CloudChatRequestDto(
 )
 
 @Serializable
+internal data class CloudToolDto(
+    @SerialName("type") val type: String,
+    @SerialName("function") val function: CloudToolFunctionDto,
+)
+
+@Serializable
+internal data class CloudToolFunctionDto(
+    @SerialName("name") val name: String,
+    @SerialName("description") val description: String? = null,
+    @SerialName("parameters") val parameters: JsonObject? = null,
+    @SerialName("strict") val strict: Boolean? = null,
+)
+
+@Serializable
+internal data class CloudToolCallDto(
+    @SerialName("id") val id: String = "",
+    @SerialName("type") val type: String = "function",
+    @SerialName("function") val function: CloudToolCallFunctionDto = CloudToolCallFunctionDto(),
+    @SerialName("extra_content") val extraContent: JsonElement? = null,
+)
+
+@Serializable
+internal data class CloudToolCallFunctionDto(
+    @SerialName("name") val name: String = "",
+    @SerialName("arguments") val arguments: String = "",
+)
+
+@Serializable
 internal data class CloudChatMessageDto(
     @SerialName("role") val role: String,
-    @SerialName("content") val content: String,
+    // 不给默认值：assistant 仅带 tool_calls 时传 null 必须显式序列化成 "content":null。
+    @SerialName("content") val content: String?,
+    @SerialName("reasoning_content") val reasoningContent: String? = null,
+    @SerialName("name") val name: String? = null,
+    @SerialName("tool_call_id") val toolCallId: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<CloudToolCallDto>? = null,
 )
 
 @Serializable
@@ -39,9 +77,10 @@ internal data class CloudChatChoiceDto(
 @Serializable
 internal data class CloudChatResponseMessageDto(
     @SerialName("role") val role: String = "assistant",
-    @SerialName("content") val content: String = "",
+    @SerialName("content") val content: String? = null,
     @SerialName("reasoning_content") val reasoningContent: String? = null,
     @SerialName("reasoning") val reasoning: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<CloudToolCallDto> = emptyList(),
 )
 
 @Serializable
@@ -71,6 +110,22 @@ internal data class CloudSseDeltaDto(
     @SerialName("content") val content: String? = null,
     @SerialName("reasoning_content") val reasoningContent: String? = null,
     @SerialName("reasoning") val reasoning: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<CloudSseToolCallDeltaDto> = emptyList(),
+)
+
+@Serializable
+internal data class CloudSseToolCallDeltaDto(
+    @SerialName("index") val index: Int = 0,
+    @SerialName("id") val id: String? = null,
+    @SerialName("type") val type: String? = null,
+    @SerialName("function") val function: CloudSseToolCallFunctionDeltaDto? = null,
+    @SerialName("extra_content") val extraContent: JsonElement? = null,
+)
+
+@Serializable
+internal data class CloudSseToolCallFunctionDeltaDto(
+    @SerialName("name") val name: String? = null,
+    @SerialName("arguments") val arguments: String? = null,
 )
 
 @Serializable

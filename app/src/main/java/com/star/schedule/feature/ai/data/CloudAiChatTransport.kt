@@ -9,12 +9,18 @@ import com.star.schedule.core.network.RetryPolicy
 import com.star.schedule.core.network.readSseEvents
 import com.star.schedule.feature.ai.domain.AiChatCompletion
 import com.star.schedule.feature.ai.domain.AiChatError
+import com.star.schedule.feature.ai.domain.AiChatMessage
 import com.star.schedule.feature.ai.domain.AiChatMeta
 import com.star.schedule.feature.ai.domain.AiChatRequest
 import com.star.schedule.feature.ai.domain.AiChatRequestValidator
 import com.star.schedule.feature.ai.domain.AiChatResult
+import com.star.schedule.feature.ai.domain.AiChatRole
 import com.star.schedule.feature.ai.domain.AiChatStreamEvent
 import com.star.schedule.feature.ai.domain.AiTokenUsage
+import com.star.schedule.feature.ai.domain.AiTool
+import com.star.schedule.feature.ai.domain.AiToolCall
+import com.star.schedule.feature.ai.domain.AiToolCallFunction
+import com.star.schedule.feature.ai.domain.AiToolChoice
 import com.star.schedule.feature.ai.domain.ResolvedCloudChatOptions
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -31,6 +37,11 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * 云端 `/ai/chat/completions` 传输实现，同时支持非流式与 SSE 流式转发。
@@ -109,6 +120,7 @@ internal class CloudAiChatTransport(
         var effectiveRequestId = stream.requestId
         var lastFinishReason: String? = null
         var lastUsage: AiTokenUsage? = null
+        val toolCallAccumulator = AiToolCallAccumulator()
         val terminated = AtomicBoolean(false)
         val timedOut = AtomicBoolean(false)
         val lastActivityNanos = AtomicLong(clockNanos())
@@ -162,6 +174,7 @@ internal class CloudAiChatTransport(
                                             finishReason = lastFinishReason,
                                             usage = lastUsage,
                                             requestId = effectiveRequestId,
+                                            toolCalls = toolCallAccumulator.build(),
                                         ),
                                     )
                                     false
@@ -202,6 +215,28 @@ internal class CloudAiChatTransport(
                                             val content = choice.delta.content
                                             if (!content.isNullOrEmpty()) {
                                                 send(AiChatStreamEvent.ContentDelta(content))
+                                            }
+                                            for (toolDelta in choice.delta.toolCalls) {
+                                                val fnName = toolDelta.function?.name
+                                                val fnArgs = toolDelta.function?.arguments
+                                                toolCallAccumulator.append(
+                                                    index = toolDelta.index,
+                                                    id = toolDelta.id,
+                                                    type = toolDelta.type,
+                                                    name = fnName,
+                                                    argumentsDelta = fnArgs,
+                                                    extraContent = toolDelta.extraContent,
+                                                )
+                                                send(
+                                                    AiChatStreamEvent.ToolCallDelta(
+                                                        index = toolDelta.index,
+                                                        id = toolDelta.id,
+                                                        type = toolDelta.type,
+                                                        name = fnName,
+                                                        argumentsDelta = fnArgs,
+                                                        extraContent = toolDelta.extraContent,
+                                                    ),
+                                                )
                                             }
                                             choice.finishReason?.takeIf { it.isNotBlank() }?.let {
                                                 lastFinishReason = it
@@ -255,9 +290,10 @@ internal class CloudAiChatTransport(
         stream: Boolean,
     ): String {
         val dto = CloudChatRequestDto(
-            messages = request.messages.map {
-                CloudChatMessageDto(role = it.role.wireValue, content = it.content)
-            },
+            messages = request.messages.map { it.toDto() },
+            tools = request.tools.takeIf { it.isNotEmpty() }?.map { it.toDto() },
+            toolChoice = request.toolChoice?.toJsonElement(),
+            parallelToolCalls = request.parallelToolCalls,
             model = options.modelAlias,
             reasoningEffort = options.reasoningEffort?.wireValue,
             topP = request.topP,
@@ -265,6 +301,54 @@ internal class CloudAiChatTransport(
             stream = stream,
         )
         return ApiJson.encodeToString(dto)
+    }
+
+    private fun AiChatMessage.toDto(): CloudChatMessageDto {
+        // assistant 仅带 tool_calls 时写 "content":null，与服务端 Message.MarshalJSON 及 OpenAI 规范一致。
+        val serializedContent: String? =
+            if (role == AiChatRole.Assistant && content.isEmpty() && toolCalls.isNotEmpty()) {
+                null
+            } else {
+                content
+            }
+        return CloudChatMessageDto(
+            role = role.wireValue,
+            content = serializedContent,
+            reasoningContent = reasoningContent,
+            name = name,
+            toolCallId = toolCallId,
+            toolCalls = toolCalls.takeIf { it.isNotEmpty() }?.map { it.toDto() },
+        )
+    }
+
+    private fun AiTool.toDto() = CloudToolDto(
+        type = type,
+        function = CloudToolFunctionDto(
+            name = function.name,
+            description = function.description,
+            parameters = function.parameters,
+            strict = function.strict,
+        ),
+    )
+
+    private fun AiToolCall.toDto() = CloudToolCallDto(
+        id = id,
+        type = type,
+        function = CloudToolCallFunctionDto(
+            name = function.name,
+            arguments = function.arguments,
+        ),
+        extraContent = extraContent,
+    )
+
+    private fun AiToolChoice.toJsonElement(): JsonElement = when (this) {
+        AiToolChoice.None -> JsonPrimitive("none")
+        AiToolChoice.Auto -> JsonPrimitive("auto")
+        AiToolChoice.Required -> JsonPrimitive("required")
+        is AiToolChoice.Function -> buildJsonObject {
+            put("type", AiTool.TYPE_FUNCTION)
+            putJsonObject("function") { put("name", name) }
+        }
     }
 
     private fun toCompletionResult(dto: CloudChatResponseDto): AiChatResult {
@@ -275,14 +359,25 @@ internal class CloudAiChatTransport(
         val completion = AiChatCompletion(
             id = dto.id,
             model = dto.model,
-            content = firstChoice.message.content,
+            content = firstChoice.message.content.orEmpty(),
             reasoningContent = firstChoice.message.reasoningContent ?: firstChoice.message.reasoning,
             finishReason = firstChoice.finishReason,
             usage = dto.usage?.toDomain(),
             requestId = dto.requestId,
+            toolCalls = firstChoice.message.toolCalls.map { it.toDomain() },
         )
         return AiChatResult.Success(completion)
     }
+
+    private fun CloudToolCallDto.toDomain() = AiToolCall(
+        id = id,
+        function = AiToolCallFunction(
+            name = function.name,
+            arguments = function.arguments,
+        ),
+        type = type.ifBlank { AiTool.TYPE_FUNCTION },
+        extraContent = extraContent,
+    )
 
     private fun CloudTokenUsageDto.toDomain() = AiTokenUsage(
         promptTokens = promptTokens,

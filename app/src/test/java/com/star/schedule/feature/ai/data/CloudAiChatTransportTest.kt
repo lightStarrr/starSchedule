@@ -12,6 +12,11 @@ import com.star.schedule.feature.ai.domain.AiChatRequest
 import com.star.schedule.feature.ai.domain.AiChatResult
 import com.star.schedule.feature.ai.domain.AiChatRole
 import com.star.schedule.feature.ai.domain.AiChatStreamEvent
+import com.star.schedule.feature.ai.domain.AiTool
+import com.star.schedule.feature.ai.domain.AiToolCall
+import com.star.schedule.feature.ai.domain.AiToolCallFunction
+import com.star.schedule.feature.ai.domain.AiToolChoice
+import com.star.schedule.feature.ai.domain.AiToolFunction
 import com.star.schedule.feature.ai.domain.ResolvedCloudChatOptions
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import java.io.IOException
@@ -27,9 +32,15 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -274,6 +285,181 @@ class CloudAiChatTransportTest {
 
         assertEquals(1, calls)
         assertTrue((result as AiChatResult.Failure).error is AiChatError.Timeout)
+    }
+
+    @Test
+    fun `complete parses content null with tool_calls and serializes multi-turn tool replay`() = runTest {
+        val sentBodies = mutableListOf<String>()
+        var round = 0
+        val transport = createTransport(
+            fakeTransport { request ->
+                round++
+                sentBodies += Buffer().also { request.body?.writeTo(it) }.readUtf8()
+                if (round == 1) {
+                    responseOf(
+                        request = request,
+                        code = 200,
+                        body = """
+                            {
+                              "id": "chat-tc",
+                              "model": "deepseek-chat",
+                              "choices": [
+                                {
+                                  "index": 0,
+                                  "message": {
+                                    "role": "assistant",
+                                    "content": null,
+                                    "reasoning_content": "先查周三课表",
+                                    "tool_calls": [
+                                      {
+                                        "id": "call_001",
+                                        "type": "function",
+                                        "function": { "name": "get_schedule", "arguments": "{\"weekday\":3}" },
+                                        "extra_content": { "google": { "thought_signature": "sig1" } }
+                                      }
+                                    ]
+                                  },
+                                  "finish_reason": "tool_calls"
+                                }
+                              ],
+                              "request_id": "req-tc-1"
+                            }
+                        """.trimIndent(),
+                    )
+                } else {
+                    responseOf(
+                        request = request,
+                        code = 200,
+                        body = """
+                            {
+                              "id": "chat-tc-2",
+                              "model": "deepseek-chat",
+                              "choices": [
+                                {
+                                  "index": 0,
+                                  "message": { "role": "assistant", "content": "周三有高等数学。" },
+                                  "finish_reason": "stop"
+                                }
+                              ],
+                              "request_id": "req-tc-2"
+                            }
+                        """.trimIndent(),
+                    )
+                }
+            },
+        )
+
+        val tools = listOf(
+            AiTool(
+                function = AiToolFunction(
+                    name = "get_schedule",
+                    description = "查询指定星期几的课程列表",
+                    parameters = buildJsonObject {
+                        put("type", "object")
+                        putJsonObject("properties") {
+                            putJsonObject("weekday") { put("type", "integer") }
+                        }
+                    },
+                    strict = true,
+                ),
+            ),
+        )
+        val firstResult = transport.complete(
+            request = AiChatRequest(
+                messages = listOf(AiChatMessage(AiChatRole.User, "周三有什么课")),
+                tools = tools,
+                toolChoice = AiToolChoice.Function("get_schedule"),
+                parallelToolCalls = false,
+            ),
+            options = ResolvedCloudChatOptions(null, null),
+        ) as AiChatResult.Success
+
+        assertEquals("", firstResult.completion.content)
+        assertEquals("tool_calls", firstResult.completion.finishReason)
+        assertEquals(1, firstResult.completion.toolCalls.size)
+        val firstToolCall = firstResult.completion.toolCalls.single()
+        assertEquals("call_001", firstToolCall.id)
+        assertEquals("get_schedule", firstToolCall.function.name)
+        assertEquals("""{"weekday":3}""", firstToolCall.function.arguments)
+
+        val firstSentJson = ApiJson.decodeFromString<JsonObject>(sentBodies[0])
+        assertEquals(1, firstSentJson["tools"]?.jsonArray?.size)
+        assertEquals(
+            "get_schedule",
+            firstSentJson["tool_choice"]?.jsonObject?.get("function")?.jsonObject?.get("name")?.jsonPrimitive?.content,
+        )
+        assertEquals(false, firstSentJson["parallel_tool_calls"]?.jsonPrimitive?.boolean)
+
+        val secondResult = transport.complete(
+            request = AiChatRequest(
+                messages = listOf(
+                    AiChatMessage(AiChatRole.User, "周三有什么课"),
+                    firstResult.completion.toAssistantMessage(),
+                    AiChatMessage(
+                        role = AiChatRole.Tool,
+                        content = """{"courses":["高等数学"]}""",
+                        toolCallId = firstToolCall.id,
+                    ),
+                ),
+                tools = tools,
+                toolChoice = AiToolChoice.Auto,
+            ),
+            options = ResolvedCloudChatOptions(null, null),
+        ) as AiChatResult.Success
+
+        assertEquals("周三有高等数学。", secondResult.completion.content)
+        val secondSentJson = ApiJson.decodeFromString<JsonObject>(sentBodies[1])
+        assertEquals("auto", secondSentJson["tool_choice"]?.jsonPrimitive?.content)
+        val assistantMsg = secondSentJson["messages"]!!.jsonArray[1].jsonObject
+        assertEquals(JsonNull, assistantMsg["content"])
+        assertEquals("先查周三课表", assistantMsg["reasoning_content"]?.jsonPrimitive?.content)
+        assertEquals(
+            "sig1",
+            assistantMsg["tool_calls"]!!.jsonArray[0].jsonObject["extra_content"]!!
+                .jsonObject["google"]!!.jsonObject["thought_signature"]!!.jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun `stream emits ToolCallDelta fragments and aggregates toolCalls in Completed`() = runTest {
+        val ssePayload = buildString {
+            append("event: meta\n")
+            append("data: {\"id\":\"id-tc\",\"model\":\"deepseek-chat\",\"alias\":\"deepseek-chat\",\"request_id\":\"req-tc-sse\"}\n\n")
+            append("data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_001\",\"type\":\"function\",\"function\":{\"name\":\"get_schedule\",\"arguments\":\"\"}}]}}]}\n\n")
+            append("data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"weekday\\\":\"}},{\"index\":1,\"id\":\"call_002\",\"type\":\"function\",\"function\":{\"name\":\"get_notes\",\"arguments\":\"{}\"}}]}}]}\n\n")
+            append("data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"3}\"},\"extra_content\":{\"sig\":\"v1\"}}]}}]}\n\n")
+            append("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":48,\"completion_tokens\":19,\"total_tokens\":67,\"estimated\":false}}\n\n")
+            append("data: [DONE]\n\n")
+        }
+        val transport = createTransport(
+            fakeTransport { request -> sseResponse(request, ssePayload) },
+        )
+
+        val events = transport.stream(
+            AiChatRequest(listOf(AiChatMessage(AiChatRole.User, "周三有什么课"))),
+            ResolvedCloudChatOptions(null, null),
+        ).toList()
+
+        val deltas = events.filterIsInstance<AiChatStreamEvent.ToolCallDelta>()
+        assertEquals(4, deltas.size)
+        val completed = events.last() as AiChatStreamEvent.Completed
+        assertEquals("tool_calls", completed.finishReason)
+        assertEquals(2, completed.toolCalls.size)
+        assertEquals(
+            AiToolCall(
+                id = "call_001",
+                function = AiToolCallFunction("get_schedule", """{"weekday":3}"""),
+                extraContent = buildJsonObject { put("sig", "v1") },
+            ),
+            completed.toolCalls[0],
+        )
+        assertEquals(
+            AiToolCall(
+                id = "call_002",
+                function = AiToolCallFunction("get_notes", "{}"),
+            ),
+            completed.toolCalls[1],
+        )
     }
 
     private fun TestScope.createTransport(interceptor: Interceptor): CloudAiChatTransport {
