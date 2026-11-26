@@ -43,6 +43,10 @@ class ScheduleApplication : Application(), Configuration.Provider {
         DataSourceDependencies(this, applicationScope)
     }
 
+    val aiDependencies: AiDependencies by lazy {
+        AiDependencies()
+    }
+
     override fun onCreate() {
         super.onCreate()
         // 崩溃页跑在独立的 :crash 进程，那边不用再装一遍——否则崩溃页自己出错就没人接了。
