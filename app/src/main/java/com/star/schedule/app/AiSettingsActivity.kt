@@ -7,8 +7,6 @@ import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModelProvider
 import com.star.schedule.core.database.DatabaseProvider
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
-import com.star.schedule.feature.settings.data.RemoteAiModelRepository
-import com.star.schedule.feature.settings.data.RemoteAiUsageRepository
 import com.star.schedule.feature.settings.data.RoomSettingsRepository
 import com.star.schedule.feature.settings.presentation.AiSettingsRoute
 import com.star.schedule.feature.settings.presentation.AiSettingsViewModel
@@ -24,6 +22,7 @@ class AiSettingsActivity : ComponentActivity() {
         DatabaseProvider.init(this)
         installEdgeToEdge()
 
+        val aiDependencies = (application as ScheduleApplication).aiDependencies
         // 只看隐私开关与当前服务商两个偏好，复用设置模块的仓库即可，不必为 AI 再造一层
         val settingsRepository = RoomSettingsRepository(
             context = this,
@@ -34,8 +33,9 @@ class AiSettingsActivity : ComponentActivity() {
             this,
             AiSettingsViewModelFactory(
                 repository = settingsRepository,
-                usageRepository = RemoteAiUsageRepository(),
-                modelRepository = RemoteAiModelRepository(),
+                usageRepository = aiDependencies.usageRepository,
+                modelRepository = aiDependencies.modelRepository,
+                chatClient = aiDependencies.chatClient,
             ),
         )[AiSettingsViewModel::class.java]
 

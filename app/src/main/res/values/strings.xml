@@ -280,6 +280,13 @@
     <string name="ai_model_empty">No models available</string>
     <string name="ai_usage_loading_hint">Fetching today\'s usage</string>
     <string name="ai_usage_unavailable_hint">Try again later or check your network</string>
+    <string name="ai_connectivity_test_title">Connectivity test</string>
+    <string name="ai_connectivity_test_idle">Send a test message to the current model</string>
+    <string name="ai_connectivity_test_testing">Testing connection…</string>
+    <string name="ai_connectivity_test_success">Connected · %1$d ms · Reply: %2$s</string>
+    <string name="ai_connectivity_test_success_no_reply">Connected · %1$d ms</string>
+    <string name="ai_connectivity_test_failed">Test failed · %1$s</string>
+    <string name="ai_connectivity_test_action">Run connectivity test</string>
     <string name="update_entry_title">Software update</string>
     <string name="update_latest_version">Up to date</string>
     <string name="update_checking">Checking for updates…</string>

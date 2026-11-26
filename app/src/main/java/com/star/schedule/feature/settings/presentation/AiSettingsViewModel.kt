@@ -4,6 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.star.schedule.core.common.Constants
+import com.star.schedule.feature.ai.domain.AiChatClient
+import com.star.schedule.feature.ai.domain.AiChatMessage
+import com.star.schedule.feature.ai.domain.AiChatRequest
+import com.star.schedule.feature.ai.domain.AiChatResult
+import com.star.schedule.feature.ai.domain.AiChatRole
 import com.star.schedule.feature.settings.domain.AiModel
 import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiModelRepository
@@ -13,6 +18,7 @@ import com.star.schedule.feature.settings.domain.AiReasoningMode
 import com.star.schedule.feature.settings.domain.AiUsage
 import com.star.schedule.feature.settings.domain.AiUsageRepository
 import com.star.schedule.feature.settings.domain.SettingsRepository
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -126,6 +132,20 @@ data class AiSettingsUiState(
                 AiReasoningMode.Unknown -> AiReasoningAvailability.Unknown
             }
         }
+
+    /** 只有选中云端且未处于空模型目录时，连通性测试才可触发。 */
+    val canTestConnectivity: Boolean
+        get() = hasCloudDetails &&
+            models !is AiModelUiState.Loading &&
+            !(models is AiModelUiState.Ready && models.catalog.isEmpty)
+}
+
+/** 连通性测试状态。 */
+sealed interface AiConnectivityTestUiState {
+    data object Idle : AiConnectivityTestUiState
+    data object Testing : AiConnectivityTestUiState
+    data class Success(val reply: String, val latencyMillis: Long) : AiConnectivityTestUiState
+    data class Failed(val message: String) : AiConnectivityTestUiState
 }
 
 /** 云端额度的展示状态：没选云端时整块不显示，所以 Hidden 是独立分支而不是空数据。 */
@@ -143,6 +163,8 @@ class AiSettingsViewModel(
     private val repository: SettingsRepository,
     private val usageRepository: AiUsageRepository,
     private val modelRepository: AiModelRepository,
+    private val chatClient: AiChatClient,
+    private val clockNanos: () -> Long = System::nanoTime,
 ) : ViewModel() {
 
     private val _models = MutableStateFlow<AiModelUiState>(AiModelUiState.Hidden)
@@ -171,8 +193,11 @@ class AiSettingsViewModel(
 
     private val _usage = MutableStateFlow<AiUsageUiState>(AiUsageUiState.Hidden)
     val usage: StateFlow<AiUsageUiState> = _usage.asStateFlow()
+    private val _connectivityTest = MutableStateFlow<AiConnectivityTestUiState>(AiConnectivityTestUiState.Idle)
+    val connectivityTest: StateFlow<AiConnectivityTestUiState> = _connectivityTest.asStateFlow()
     private var modelRetry: Job? = null
     private var usageRetry: Job? = null
+    private var connectivityTestJob: Job? = null
 
     init {
         // 只有真的用云端时才去拉额度；切走或改成「无」就把这块收起来并取消在途请求
@@ -219,6 +244,18 @@ class AiSettingsViewModel(
                     }
                 }
         }
+
+        // 切换服务商、模型或思考强度后，取消在途测试并重置状态，避免把上一个配置的结果留给当前配置。
+        viewModelScope.launch {
+            uiState
+                .map { Triple(it.effectiveProviderId, it.selectedModelAlias, it.selectedReasoningEffort) }
+                .distinctUntilChanged()
+                .collect {
+                    connectivityTestJob?.cancel()
+                    connectivityTestJob = null
+                    _connectivityTest.value = AiConnectivityTestUiState.Idle
+                }
+        }
     }
 
     fun selectProvider(providerId: String) {
@@ -262,6 +299,44 @@ class AiSettingsViewModel(
         usageRetry = viewModelScope.launch { loadUsage() }
     }
 
+    /** 向当前模型发起一条最小测试请求，要求模型只回复 OK。 */
+    fun testConnectivity() {
+        if (!uiState.value.canTestConnectivity) return
+        if (_connectivityTest.value == AiConnectivityTestUiState.Testing) return
+
+        _connectivityTest.value = AiConnectivityTestUiState.Testing
+        val startNanos = clockNanos()
+        connectivityTestJob = viewModelScope.launch {
+            val result = chatClient.complete(
+                AiChatRequest(
+                    messages = listOf(
+                        AiChatMessage(
+                            role = AiChatRole.User,
+                            content = CONNECTIVITY_TEST_PROMPT,
+                        ),
+                    ),
+                ),
+            )
+            val latencyMs = TimeUnit.NANOSECONDS.toMillis(clockNanos() - startNanos).coerceAtLeast(0L)
+            when (result) {
+                is AiChatResult.Success -> {
+                    _connectivityTest.value = AiConnectivityTestUiState.Success(
+                        reply = formatConnectivityReply(result.completion.content),
+                        latencyMillis = latencyMs,
+                    )
+                    // 成功消耗了一次请求后静默更新当日额度，不闪回 Loading。
+                    if (uiState.value.effectiveProviderId == Constants.AI_PROVIDER_CLOUD) {
+                        usageRepository.fetchUsage().onSuccess { _usage.value = AiUsageUiState.Ready(it) }
+                    }
+                }
+
+                is AiChatResult.Failure -> {
+                    _connectivityTest.value = AiConnectivityTestUiState.Failed(result.error.message)
+                }
+            }
+        }
+    }
+
     private suspend fun loadUsage() {
         _usage.value = AiUsageUiState.Loading
         _usage.value = usageRepository.fetchUsage().fold(
@@ -277,17 +352,30 @@ class AiSettingsViewModel(
             onFailure = { AiModelUiState.Unavailable },
         )
     }
+
+    private companion object {
+        const val CONNECTIVITY_TEST_PROMPT = "请只回复 OK，不要包含其他任何内容。"
+    }
 }
+
+internal fun formatConnectivityReply(raw: String): String {
+    val collapsed = raw.trim().replace(Regex("\\s+"), " ")
+    if (collapsed.length <= MAX_CONNECTIVITY_REPLY_CHARS) return collapsed
+    return collapsed.take(MAX_CONNECTIVITY_REPLY_CHARS) + "…"
+}
+
+private const val MAX_CONNECTIVITY_REPLY_CHARS = 32
 
 class AiSettingsViewModelFactory(
     private val repository: SettingsRepository,
     private val usageRepository: AiUsageRepository,
     private val modelRepository: AiModelRepository,
+    private val chatClient: AiChatClient,
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(AiSettingsViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return AiSettingsViewModel(repository, usageRepository, modelRepository) as T
+            return AiSettingsViewModel(repository, usageRepository, modelRepository, chatClient) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

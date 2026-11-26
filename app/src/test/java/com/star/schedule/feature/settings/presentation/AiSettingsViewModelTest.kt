@@ -1,6 +1,13 @@
 package com.star.schedule.feature.settings.presentation
 
 import com.star.schedule.core.common.Constants
+import com.star.schedule.feature.ai.domain.AiChatClient
+import com.star.schedule.feature.ai.domain.AiChatCompletion
+import com.star.schedule.feature.ai.domain.AiChatError
+import com.star.schedule.feature.ai.domain.AiChatRequest
+import com.star.schedule.feature.ai.domain.AiChatResult
+import com.star.schedule.feature.ai.domain.AiChatRole
+import com.star.schedule.feature.ai.domain.AiChatStreamEvent
 import com.star.schedule.feature.settings.domain.AiModel
 import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiModelRepository
@@ -12,6 +19,7 @@ import com.star.schedule.feature.settings.domain.AiUsageRepository
 import com.star.schedule.feature.settings.domain.SettingsRepository
 import com.star.schedule.feature.settings.domain.TimetablePreview
 import com.star.schedule.feature.settings.domain.TimetableSummary
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +48,8 @@ class AiSettingsViewModelTest {
     private val settings = FakeSettingsRepository()
     private val usageRepository = FakeUsageRepository()
     private val modelRepository = FakeModelRepository()
+    private val chatClient = FakeAiChatClient()
+    private var nowMillis = 1_000L
 
     @Before
     fun setUp() {
@@ -404,10 +414,112 @@ class AiSettingsViewModelTest {
         assertEquals(AiReasoningAvailability.Adjustable, state.value.reasoningAvailability)
     }
 
+    @Test
+    fun `connectivity test asks model to reply OK, records latency and refreshes usage`() = runTest(dispatcher) {
+        settings.set(Constants.PREF_PRIVACY_DATA_ENABLED, "true")
+        settings.set(Constants.PREF_AI_PROVIDER_ID, Constants.AI_PROVIDER_CLOUD)
+        chatClient.onComplete = {
+            nowMillis += 145L
+            AiChatResult.Success(
+                AiChatCompletion(
+                    id = "c1",
+                    model = "deepseek-chat",
+                    content = "  OK \n",
+                ),
+            )
+        }
+
+        val viewModel = createViewModel()
+        collectState(viewModel)
+        advanceUntilIdle()
+        val initialUsageFetches = usageRepository.fetchCount
+
+        viewModel.testConnectivity()
+        advanceUntilIdle()
+
+        val sent = requireNotNull(chatClient.requests.singleOrNull())
+        assertEquals(AiChatRole.User, sent.messages.single().role)
+        assertTrue(sent.messages.single().content.contains("OK"))
+        assertEquals(
+            AiConnectivityTestUiState.Success(reply = "OK", latencyMillis = 145L),
+            viewModel.connectivityTest.value,
+        )
+        assertEquals(initialUsageFetches + 1, usageRepository.fetchCount)
+    }
+
+    @Test
+    fun `connectivity test exposes failure message and ignores duplicate clicks while testing`() = runTest(dispatcher) {
+        settings.set(Constants.PREF_PRIVACY_DATA_ENABLED, "true")
+        settings.set(Constants.PREF_AI_PROVIDER_ID, Constants.AI_PROVIDER_CLOUD)
+        chatClient.delayMillis = 500L
+        chatClient.onComplete = {
+            AiChatResult.Failure(AiChatError.Timeout("模型响应超时"))
+        }
+
+        val viewModel = createViewModel()
+        collectState(viewModel)
+        advanceUntilIdle()
+
+        repeat(3) { viewModel.testConnectivity() }
+        runCurrent()
+        assertEquals(AiConnectivityTestUiState.Testing, viewModel.connectivityTest.value)
+        assertEquals(1, chatClient.requests.size)
+
+        advanceUntilIdle()
+        assertEquals(AiConnectivityTestUiState.Failed("模型响应超时"), viewModel.connectivityTest.value)
+    }
+
+    @Test
+    fun `changing model or effort cancels active connectivity test and resets to Idle`() = runTest(dispatcher) {
+        settings.set(Constants.PREF_PRIVACY_DATA_ENABLED, "true")
+        settings.set(Constants.PREF_AI_PROVIDER_ID, Constants.AI_PROVIDER_CLOUD)
+        chatClient.delayMillis = 1_000L
+
+        val viewModel = createViewModel()
+        collectState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.testConnectivity()
+        runCurrent()
+        assertEquals(AiConnectivityTestUiState.Testing, viewModel.connectivityTest.value)
+
+        viewModel.selectModel("deepseek-reasoner")
+        advanceUntilIdle()
+        assertEquals(AiConnectivityTestUiState.Idle, viewModel.connectivityTest.value)
+    }
+
+    @Test
+    fun `connectivity test is disabled when catalog has no models`() = runTest(dispatcher) {
+        settings.set(Constants.PREF_PRIVACY_DATA_ENABLED, "true")
+        settings.set(Constants.PREF_AI_PROVIDER_ID, Constants.AI_PROVIDER_CLOUD)
+        modelRepository.result = Result.success(AiModelCatalog())
+
+        val viewModel = createViewModel()
+        val state = collectState(viewModel)
+        advanceUntilIdle()
+
+        assertEquals(false, state.value.canTestConnectivity)
+        viewModel.testConnectivity()
+        advanceUntilIdle()
+        assertTrue(chatClient.requests.isEmpty())
+    }
+
+    @Test
+    fun `formatConnectivityReply collapses whitespace and truncates long responses`() {
+        assertEquals("OK", formatConnectivityReply(" \n OK \t "))
+        assertEquals("a b c", formatConnectivityReply("a\n  b\tc"))
+        assertEquals(
+            "12345678901234567890123456789012…",
+            formatConnectivityReply("123456789012345678901234567890123"),
+        )
+    }
+
     private fun TestScope.createViewModel() = AiSettingsViewModel(
         repository = settings,
         usageRepository = usageRepository,
         modelRepository = modelRepository,
+        chatClient = chatClient,
+        clockNanos = { TimeUnit.MILLISECONDS.toNanos(nowMillis) },
     )
 
     /** uiState 用 WhileSubscribed 预热，测试里需要真的有人订阅才会开始收上游。 */
@@ -528,4 +640,20 @@ private class FakeSettingsRepository : SettingsRepository {
     override suspend fun sendTestNotification() = Unit
 
     override fun scheduleTestReminder() = Unit
+}
+
+private class FakeAiChatClient : AiChatClient {
+    val requests = mutableListOf<AiChatRequest>()
+    var delayMillis = 0L
+    var onComplete: (AiChatRequest) -> AiChatResult = {
+        AiChatResult.Success(AiChatCompletion(id = "id", model = "m", content = "OK"))
+    }
+
+    override suspend fun complete(request: AiChatRequest): AiChatResult {
+        requests += request
+        delay(delayMillis)
+        return onComplete(request)
+    }
+
+    override fun stream(request: AiChatRequest): Flow<AiChatStreamEvent> = emptyFlow()
 }

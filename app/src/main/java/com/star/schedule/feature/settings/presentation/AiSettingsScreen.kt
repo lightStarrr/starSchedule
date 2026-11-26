@@ -1,11 +1,15 @@
 package com.star.schedule.feature.settings.presentation
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,19 +21,29 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,10 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
 import com.star.schedule.core.common.Constants
+import com.star.schedule.core.designsystem.color.successColors
 import com.star.schedule.core.designsystem.component.AppMenu
 import com.star.schedule.core.designsystem.component.MenuEntry
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
@@ -62,15 +78,18 @@ fun AiSettingsRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val usage by viewModel.usage.collectAsStateWithLifecycle()
+    val connectivityTest by viewModel.connectivityTest.collectAsStateWithLifecycle()
     AiSettingsScreen(
         state = state,
         usage = usage,
+        connectivityTest = connectivityTest,
         onBack = onBack,
         onSelectProvider = viewModel::selectProvider,
         onSelectModel = viewModel::selectModel,
         onSelectReasoningEffort = viewModel::selectReasoningEffort,
         onRefreshModels = viewModel::refreshModels,
         onRefreshUsage = viewModel::refreshUsage,
+        onTestConnectivity = viewModel::testConnectivity,
         onNewProvider = onNewProvider,
     )
 }
@@ -80,12 +99,14 @@ fun AiSettingsRoute(
 private fun AiSettingsScreen(
     state: AiSettingsUiState,
     usage: AiUsageUiState,
+    connectivityTest: AiConnectivityTestUiState,
     onBack: () -> Unit,
     onSelectProvider: (String) -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectReasoningEffort: (AiReasoningEffort?) -> Unit,
     onRefreshModels: () -> Unit,
     onRefreshUsage: () -> Unit,
+    onTestConnectivity: () -> Unit,
     onNewProvider: () -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -195,20 +216,27 @@ private fun AiSettingsScreen(
                                 topPadding = 24.dp,
                             )
                             SettingsGroup {
-                                // 本组行数恒定 2（模型与思考强度同进同出），
+                                // 本组行数恒定 3（模型、思考强度与连通性测试同进同出），
                                 // 直接写字面量而不是像服务商组那样按可见行算位置
                                 ModelRow(
                                     state = state,
                                     shapeIndex = 0,
-                                    shapeCount = 2,
+                                    shapeCount = 3,
                                     onSelectModel = onSelectModel,
                                     onRefreshModels = onRefreshModels,
                                 )
                                 ReasoningRow(
                                     state = state,
                                     shapeIndex = 1,
-                                    shapeCount = 2,
+                                    shapeCount = 3,
                                     onSelectReasoningEffort = onSelectReasoningEffort,
+                                )
+                                ConnectivityTestRow(
+                                    state = state,
+                                    testState = connectivityTest,
+                                    shapeIndex = 2,
+                                    shapeCount = 3,
+                                    onTest = onTestConnectivity,
                                 )
                             }
                         }
@@ -463,6 +491,153 @@ private fun ModelMenu(
         onDismissRequest = onDismiss,
         groups = listOf(entries),
     )
+}
+
+/**
+ * 连通性测试行：沿用 M3E 分段圆角与 `LoadingIndicator`、语义徽章和 `motionScheme` 过渡。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConnectivityTestRow(
+    state: AiSettingsUiState,
+    testState: AiConnectivityTestUiState,
+    shapeIndex: Int,
+    shapeCount: Int,
+    onTest: () -> Unit,
+) {
+    val modelsEmpty = state.models is AiModelUiState.Ready && state.models.catalog.isEmpty
+    val rowEnabled = state.canTestConnectivity
+    val isTesting = testState == AiConnectivityTestUiState.Testing
+    val success = successColors()
+
+    val supportingText = when {
+        modelsEmpty -> stringResource(R.string.ai_model_empty)
+        testState is AiConnectivityTestUiState.Idle -> stringResource(R.string.ai_connectivity_test_idle)
+        testState is AiConnectivityTestUiState.Testing -> stringResource(R.string.ai_connectivity_test_testing)
+        testState is AiConnectivityTestUiState.Success -> if (testState.reply.isEmpty()) {
+            stringResource(R.string.ai_connectivity_test_success_no_reply, testState.latencyMillis)
+        } else {
+            stringResource(
+                R.string.ai_connectivity_test_success,
+                testState.latencyMillis,
+                testState.reply,
+            )
+        }
+        testState is AiConnectivityTestUiState.Failed ->
+            stringResource(R.string.ai_connectivity_test_failed, testState.message)
+        else -> stringResource(R.string.ai_connectivity_test_idle)
+    }
+
+    val supportingColor = when {
+        modelsEmpty -> MaterialTheme.colorScheme.onSurfaceVariant
+        testState is AiConnectivityTestUiState.Success -> success.container
+        testState is AiConnectivityTestUiState.Failed -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val scaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
+    val leadingSlot: @Composable () -> Unit = {
+        Icon(Icons.Rounded.NetworkCheck, contentDescription = null)
+    }
+    val titleSlot: @Composable () -> Unit = {
+        Text(stringResource(R.string.ai_connectivity_test_title))
+    }
+    val supportingSlot: @Composable () -> Unit = {
+        Text(
+            text = supportingText,
+            color = supportingColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    val trailingSlot: @Composable () -> Unit = {
+        AnimatedContent(
+            targetState = testState,
+            contentKey = { it::class },
+            transitionSpec = {
+                (fadeIn(fadeSpec) + scaleIn(scaleSpec, initialScale = 0.8f))
+                    .togetherWith(fadeOut(fadeSpec) + scaleOut(scaleSpec, targetScale = 0.8f))
+            },
+            label = "ai_connectivity_trailing",
+        ) { target ->
+            Box(
+                modifier = Modifier.size(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                when (target) {
+                    AiConnectivityTestUiState.Idle -> Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.ai_connectivity_test_action),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    AiConnectivityTestUiState.Testing -> LoadingIndicator(
+                        modifier = Modifier.size(28.dp),
+                    )
+
+                    is AiConnectivityTestUiState.Success -> Surface(
+                        shape = CircleShape,
+                        color = success.container,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = success.content,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    is AiConnectivityTestUiState.Failed -> Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PriorityHigh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val shapes = ListItemDefaults.segmentedShapes(shapeIndex, shapeCount)
+    val colors = settingsItemColors()
+    // 测试进行中不置灰整行，保留 M3E LoadingIndicator 的品牌色，仅关闭点击防连点。
+    if (!rowEnabled || isTesting) {
+        SegmentedListItem(
+            shapes = shapes,
+            enabled = rowEnabled,
+            colors = colors,
+            verticalAlignment = Alignment.CenterVertically,
+            leadingContent = leadingSlot,
+            content = titleSlot,
+            supportingContent = supportingSlot,
+            trailingContent = trailingSlot,
+        )
+    } else {
+        SegmentedListItem(
+            onClick = onTest,
+            shapes = shapes,
+            enabled = true,
+            colors = colors,
+            verticalAlignment = Alignment.CenterVertically,
+            leadingContent = leadingSlot,
+            content = titleSlot,
+            supportingContent = supportingSlot,
+            trailingContent = trailingSlot,
+        )
+    }
 }
 
 /**

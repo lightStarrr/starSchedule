@@ -280,6 +280,13 @@
     <string name="ai_model_empty">服务端暂未提供模型</string>
     <string name="ai_usage_loading_hint">正在读取今日用量</string>
     <string name="ai_usage_unavailable_hint">稍后重试或检查网络</string>
+    <string name="ai_connectivity_test_title">连通性测试</string>
+    <string name="ai_connectivity_test_idle">向当前模型发送测试消息</string>
+    <string name="ai_connectivity_test_testing">正在请求模型…</string>
+    <string name="ai_connectivity_test_success">连接正常 · %1$d ms · 回复：%2$s</string>
+    <string name="ai_connectivity_test_success_no_reply">连接正常 · %1$d ms</string>
+    <string name="ai_connectivity_test_failed">测试失败 · %1$s</string>
+    <string name="ai_connectivity_test_action">开始连通性测试</string>
     <string name="update_entry_title">软件更新</string>
     <string name="update_latest_version">已是最新版</string>
     <string name="update_checking">正在检查更新…</string>
