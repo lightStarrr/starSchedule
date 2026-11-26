@@ -64,6 +64,7 @@ class DefaultUpdateDownloadRepositoryTest {
     private class FakeDownloader : UpdateDownloader {
         var available = true
         var nextId = 100L
+        var populateLocalPathOnEnqueue = true
         var queryException: Exception? = null
         var queryGate: CompletableDeferred<Unit>? = null
         var queryCalls = 0
@@ -82,13 +83,27 @@ class DefaultUpdateDownloadRepositoryTest {
             enqueueGate?.await()
             val id = nextId++
             enqueued += id
-            queries[id] = UpdateDownloadQuery(
-                UpdateDownloadStatus.Running,
-                0,
-                target.apkSize,
-                false,
-                localPath = destinationPath,
-            )
+            queries[id] = if (populateLocalPathOnEnqueue) {
+                UpdateDownloadQuery(
+                    status = UpdateDownloadStatus.Running,
+                    bytesDownloaded = 0,
+                    totalBytes = target.apkSize,
+                    waiting = false,
+                    localPath = destinationPath,
+                    remoteUri = target.apkDownloadUrl,
+                    title = target.apkName,
+                )
+            } else {
+                UpdateDownloadQuery(
+                    status = UpdateDownloadStatus.Pending,
+                    bytesDownloaded = 0,
+                    totalBytes = -1,
+                    waiting = false,
+                    localPath = null,
+                    remoteUri = target.apkDownloadUrl,
+                    title = target.apkName,
+                )
+            }
             return id
         }
 
@@ -701,6 +716,202 @@ class DefaultUpdateDownloadRepositoryTest {
         advanceUntilIdle()
         val state = repo.observe().take(1).toList().single()
         assertTrue(state is UpdateDownloadState.Ready)
+    }
+
+    @Test
+    fun `pending and early running download without local path stays downloading until file is assigned`() = runTest {
+        val dir = tmp.newFolder()
+        val (repo, downloader, verifier) = harness(dir)
+        val bytes = "real-apk-bytes".toByteArray()
+        val t = target(apkSize = bytes.size.toLong(), sha = sha256(bytes))
+        verifier.facts = goodFacts(t)
+        downloader.populateLocalPathOnEnqueue = false
+
+        val states = mutableListOf<UpdateDownloadState>()
+        val observer = launch { repo.observe().collect { states += it } }
+        runCurrent()
+
+        repo.start(t)
+        runCurrent()
+        val id = downloader.enqueued.single()
+        val startingOrPending = states.last()
+        assertTrue("$startingOrPending", startingOrPending is UpdateDownloadState.Downloading)
+
+        advanceTimeBy(600)
+        runCurrent()
+        assertTrue(states.none { it is UpdateDownloadState.Failed })
+
+        downloader.queries[id] = UpdateDownloadQuery(
+            status = UpdateDownloadStatus.Running,
+            bytesDownloaded = 4,
+            totalBytes = bytes.size.toLong(),
+            waiting = false,
+            localPath = null,
+            remoteUri = t.apkDownloadUrl,
+            title = t.apkName,
+        )
+        advanceTimeBy(600)
+        runCurrent()
+        val running = states.last()
+        assertTrue("$running", running is UpdateDownloadState.Downloading)
+        assertEquals(4L, (running as UpdateDownloadState.Downloading).bytesDownloaded)
+        assertTrue(states.none { it is UpdateDownloadState.Failed })
+
+        val file = writeApk(dir, t, bytes)
+        downloader.queries[id] = UpdateDownloadQuery(
+            status = UpdateDownloadStatus.Successful,
+            bytesDownloaded = bytes.size.toLong(),
+            totalBytes = bytes.size.toLong(),
+            waiting = false,
+            localPath = file.absolutePath,
+            remoteUri = t.apkDownloadUrl,
+            title = t.apkName,
+        )
+        advanceTimeBy(600)
+        runCurrent()
+        runCurrent()
+
+        val ready = repo.observe().take(1).toList().single()
+        assertTrue("$ready", ready is UpdateDownloadState.Ready)
+        observer.cancel()
+        runCurrent()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `cancel removes an owned pending download whose local path is not yet assigned`() = runTest {
+        val dir = tmp.newFolder()
+        val (repo, downloader, _) = harness(dir)
+        val t = target()
+        downloader.populateLocalPathOnEnqueue = false
+        repo.start(t)
+        advanceUntilIdle()
+        val id = downloader.enqueued.single()
+
+        repo.cancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(id), downloader.cancelled)
+        assertTrue(store.data["download.record"].isNullOrBlank())
+        assertTrue(repo.observe().take(1).toList().single() is UpdateDownloadState.Idle)
+    }
+
+    @Test
+    fun `pre-file failure without local path reports failure reason and clears task on retry`() = runTest {
+        val dir = tmp.newFolder()
+        val (repo, downloader, _) = harness(dir)
+        val t = target()
+        store.data["download.record"] = recordJson(t, 55)
+        downloader.queries[55] = UpdateDownloadQuery(
+            status = UpdateDownloadStatus.Failed,
+            bytesDownloaded = 0,
+            totalBytes = -1,
+            waiting = false,
+            localPath = null,
+            remoteUri = t.apkDownloadUrl,
+            title = t.apkName,
+            failure = UpdateDownloadFailure.Network,
+        )
+        repo.restore()
+        advanceUntilIdle()
+
+        val failed = repo.observe().take(1).toList().single()
+        assertEquals(
+            UpdateDownloadFailure.Network,
+            (failed as UpdateDownloadState.Failed).reason,
+        )
+
+        repo.start(t)
+        advanceUntilIdle()
+        assertEquals(listOf(55L), downloader.cancelled)
+        assertEquals(1, downloader.enqueued.size)
+    }
+
+    @Test
+    fun `successful query without local path is rejected as missing task`() = runTest {
+        val dir = tmp.newFolder()
+        val (repo, downloader, _) = harness(dir)
+        val t = target()
+        store.data["download.record"] = recordJson(t, 55)
+        downloader.queries[55] = UpdateDownloadQuery(
+            status = UpdateDownloadStatus.Successful,
+            bytesDownloaded = t.apkSize,
+            totalBytes = t.apkSize,
+            waiting = false,
+            localPath = null,
+            remoteUri = t.apkDownloadUrl,
+            title = t.apkName,
+        )
+        repo.restore()
+        advanceUntilIdle()
+
+        val state = repo.observe().take(1).toList().single()
+        assertEquals(
+            UpdateDownloadFailure.MissingTask,
+            (state as UpdateDownloadState.Failed).reason,
+        )
+    }
+
+    @Test
+    fun `query with mismatched remote uri or title is never owned nor cancelled`() = runTest {
+        val t = target()
+        val dir1 = tmp.newFolder()
+        val expectedPath = File(dir1, fileName(t.identity)).absolutePath
+        val cases = listOf(
+            UpdateDownloadQuery(
+                status = UpdateDownloadStatus.Running,
+                bytesDownloaded = 1,
+                totalBytes = 100,
+                waiting = false,
+                localPath = null,
+                remoteUri = "https://example.invalid/other.apk",
+                title = t.apkName,
+            ),
+            UpdateDownloadQuery(
+                status = UpdateDownloadStatus.Running,
+                bytesDownloaded = 1,
+                totalBytes = 100,
+                waiting = false,
+                localPath = expectedPath,
+                remoteUri = "https://example.invalid/other.apk",
+                title = t.apkName,
+            ),
+            UpdateDownloadQuery(
+                status = UpdateDownloadStatus.Running,
+                bytesDownloaded = 1,
+                totalBytes = 100,
+                waiting = false,
+                localPath = null,
+                remoteUri = t.apkDownloadUrl,
+                title = "other.apk",
+            ),
+            UpdateDownloadQuery(
+                status = UpdateDownloadStatus.Running,
+                bytesDownloaded = 1,
+                totalBytes = 100,
+                waiting = false,
+                localPath = expectedPath,
+                remoteUri = t.apkDownloadUrl,
+                title = "other.apk",
+            ),
+        )
+        for (queryCase in cases) {
+            store.data.clear()
+            val (repo, downloader, _) = harness(dir1)
+            store.data["download.record"] = recordJson(t, 55)
+            downloader.queries[55] = queryCase
+            repo.restore()
+            advanceUntilIdle()
+
+            val state = repo.observe().take(1).toList().single()
+            assertEquals(
+                UpdateDownloadFailure.MissingTask,
+                (state as UpdateDownloadState.Failed).reason,
+            )
+            repo.cancel()
+            advanceUntilIdle()
+            assertTrue(downloader.cancelled.isEmpty())
+        }
     }
 
     private fun recordJson(t: UpdateRelease, id: Long): String = """

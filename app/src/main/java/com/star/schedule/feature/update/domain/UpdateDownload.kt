@@ -81,6 +81,8 @@ data class UpdateDownloadQuery(
     val totalBytes: Long,
     val waiting: Boolean,
     val localPath: String? = null,
+    val remoteUri: String? = null,
+    val title: String? = null,
     val failure: UpdateDownloadFailure? = null,
 )
 

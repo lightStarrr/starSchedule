@@ -57,6 +57,16 @@ class AndroidUpdateDownloader(
                         cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI),
                     )
                 }.getOrNull()
+                val remoteUri = runCatching {
+                    cursor.getString(
+                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI),
+                    )
+                }.getOrNull()
+                val title = runCatching {
+                    cursor.getString(
+                        cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE),
+                    )
+                }.getOrNull()
                 UpdateDownloadQuery(
                     status = status,
                     bytesDownloaded = cursor.getLong(
@@ -73,6 +83,8 @@ class AndroidUpdateDownloader(
                     localPath = localUri
                         ?.takeIf { it.startsWith("file://") }
                         ?.let { Uri.parse(it).path },
+                    remoteUri = remoteUri,
+                    title = title,
                     failure = if (status == UpdateDownloadStatus.Failed) {
                         when (reason) {
                             DownloadManager.ERROR_INSUFFICIENT_SPACE ->

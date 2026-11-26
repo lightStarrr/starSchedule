@@ -3,6 +3,7 @@ package com.star.schedule.feature.update.data
 import com.star.schedule.feature.update.domain.CurrentInstallation
 import com.star.schedule.feature.update.domain.UpdateCacheStore
 import com.star.schedule.feature.update.domain.UpdateDownloadFailure
+import com.star.schedule.feature.update.domain.UpdateDownloadQuery
 import com.star.schedule.feature.update.domain.UpdateDownloadRepository
 import com.star.schedule.feature.update.domain.UpdateDownloadState
 import com.star.schedule.feature.update.domain.UpdateDownloadStatus
@@ -573,18 +574,28 @@ class DefaultUpdateDownloadRepository(
     }
 
     private fun queryOwns(
-        query: com.star.schedule.feature.update.domain.UpdateDownloadQuery,
+        query: UpdateDownloadQuery,
         record: DownloadRecord,
     ): Boolean = queryOwns(query, record.toRelease())
 
     private fun queryOwns(
-        query: com.star.schedule.feature.update.domain.UpdateDownloadQuery,
+        query: UpdateDownloadQuery,
         target: UpdateRelease,
     ): Boolean {
-        val localPath = query.localPath ?: return false
-        val claimed = runCatching { File(localPath).canonicalFile }.getOrNull() ?: return false
-        val expected = fileFor(target.identity) ?: return false
-        return claimed == expected
+        if (query.remoteUri != null && query.remoteUri != target.apkDownloadUrl) {
+            return false
+        }
+        if (query.title != null && query.title != target.apkName) {
+            return false
+        }
+        val localPath = query.localPath
+        if (localPath != null) {
+            val claimed = runCatching { File(localPath).canonicalFile }.getOrNull() ?: return false
+            val expected = fileFor(target.identity) ?: return false
+            return claimed == expected
+        }
+        return query.status != UpdateDownloadStatus.Successful &&
+            query.remoteUri == target.apkDownloadUrl
     }
 
     private sealed interface RecordResult {
