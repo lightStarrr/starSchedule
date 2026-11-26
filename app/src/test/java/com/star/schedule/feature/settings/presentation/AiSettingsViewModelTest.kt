@@ -49,6 +49,7 @@ class AiSettingsViewModelTest {
     private val usageRepository = FakeUsageRepository()
     private val modelRepository = FakeModelRepository()
     private val chatClient = FakeAiChatClient()
+    private val logs = mutableListOf<Pair<Boolean, String>>()
     private var nowMillis = 1_000L
 
     @Before
@@ -445,6 +446,11 @@ class AiSettingsViewModelTest {
             viewModel.connectivityTest.value,
         )
         assertEquals(initialUsageFetches + 1, usageRepository.fetchCount)
+        assertEquals(2, logs.size)
+        assertEquals(false, logs[0].first)
+        assertTrue(logs[0].second.contains("开始连通性测试"))
+        assertEquals(false, logs[1].first)
+        assertTrue(logs[1].second.contains("连通性测试成功") && logs[1].second.contains("latency=145ms"))
     }
 
     @Test
@@ -453,7 +459,7 @@ class AiSettingsViewModelTest {
         settings.set(Constants.PREF_AI_PROVIDER_ID, Constants.AI_PROVIDER_CLOUD)
         chatClient.delayMillis = 500L
         chatClient.onComplete = {
-            AiChatResult.Failure(AiChatError.Timeout("模型响应超时"))
+            AiChatResult.Failure(AiChatError.Timeout("模型响应超时", requestId = "req-to"))
         }
 
         val viewModel = createViewModel()
@@ -467,6 +473,8 @@ class AiSettingsViewModelTest {
 
         advanceUntilIdle()
         assertEquals(AiConnectivityTestUiState.Failed("模型响应超时"), viewModel.connectivityTest.value)
+        assertEquals(true, logs.last().first)
+        assertTrue(logs.last().second.contains("连通性测试失败") && logs.last().second.contains("req-to"))
     }
 
     @Test
@@ -486,6 +494,7 @@ class AiSettingsViewModelTest {
         viewModel.selectModel("deepseek-reasoner")
         advanceUntilIdle()
         assertEquals(AiConnectivityTestUiState.Idle, viewModel.connectivityTest.value)
+        assertTrue(logs.any { !it.first && it.second.contains("连通性测试已取消") })
     }
 
     @Test
@@ -520,6 +529,7 @@ class AiSettingsViewModelTest {
         modelRepository = modelRepository,
         chatClient = chatClient,
         clockNanos = { TimeUnit.MILLISECONDS.toNanos(nowMillis) },
+        log = { isError, message -> logs += isError to message },
     )
 
     /** uiState 用 WhileSubscribed 预热，测试里需要真的有人订阅才会开始收上游。 */

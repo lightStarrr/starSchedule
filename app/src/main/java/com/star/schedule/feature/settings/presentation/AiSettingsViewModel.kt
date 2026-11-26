@@ -1,5 +1,6 @@
 package com.star.schedule.feature.settings.presentation
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,7 @@ import com.star.schedule.feature.settings.domain.AiUsage
 import com.star.schedule.feature.settings.domain.AiUsageRepository
 import com.star.schedule.feature.settings.domain.SettingsRepository
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -165,6 +167,7 @@ class AiSettingsViewModel(
     private val modelRepository: AiModelRepository,
     private val chatClient: AiChatClient,
     private val clockNanos: () -> Long = System::nanoTime,
+    private val log: (isError: Boolean, message: String) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
     private val _models = MutableStateFlow<AiModelUiState>(AiModelUiState.Hidden)
@@ -301,27 +304,53 @@ class AiSettingsViewModel(
 
     /** 向当前模型发起一条最小测试请求，要求模型只回复 OK。 */
     fun testConnectivity() {
-        if (!uiState.value.canTestConnectivity) return
+        val snapshot = uiState.value
+        if (!snapshot.canTestConnectivity) return
         if (_connectivityTest.value == AiConnectivityTestUiState.Testing) return
 
         _connectivityTest.value = AiConnectivityTestUiState.Testing
         val startNanos = clockNanos()
+        log(
+            false,
+            "开始连通性测试：provider=${snapshot.effectiveProviderId ?: "none"}, " +
+                "model=${snapshot.selectedModelAlias ?: "default"}, " +
+                "effort=${snapshot.selectedReasoningEffort?.wireValue ?: "default"}",
+        )
         connectivityTestJob = viewModelScope.launch {
-            val result = chatClient.complete(
-                AiChatRequest(
-                    messages = listOf(
-                        AiChatMessage(
-                            role = AiChatRole.User,
-                            content = CONNECTIVITY_TEST_PROMPT,
+            val result = try {
+                chatClient.complete(
+                    AiChatRequest(
+                        messages = listOf(
+                            AiChatMessage(
+                                role = AiChatRole.User,
+                                content = CONNECTIVITY_TEST_PROMPT,
+                            ),
                         ),
                     ),
-                ),
-            )
+                )
+            } catch (cancel: CancellationException) {
+                val latencyMs = TimeUnit.NANOSECONDS.toMillis(clockNanos() - startNanos).coerceAtLeast(0L)
+                log(false, "连通性测试已取消：latency=${latencyMs}ms")
+                throw cancel
+            }
             val latencyMs = TimeUnit.NANOSECONDS.toMillis(clockNanos() - startNanos).coerceAtLeast(0L)
             when (result) {
                 is AiChatResult.Success -> {
+                    val completion = result.completion
+                    val reply = formatConnectivityReply(completion.content)
+                    val usageSummary = completion.usage?.let {
+                        "prompt=${it.promptTokens},completion=${it.completionTokens}," +
+                            "total=${it.totalTokens},estimated=${it.estimated}"
+                    } ?: "none"
+                    log(
+                        false,
+                        "连通性测试成功：latency=${latencyMs}ms, model=${completion.model}, " +
+                            "requestId=${completion.requestId ?: "none"}, " +
+                            "finishReason=${completion.finishReason ?: "none"}, " +
+                            "usage=[$usageSummary], reply=$reply",
+                    )
                     _connectivityTest.value = AiConnectivityTestUiState.Success(
-                        reply = formatConnectivityReply(result.completion.content),
+                        reply = reply,
                         latencyMillis = latencyMs,
                     )
                     // 成功消耗了一次请求后静默更新当日额度，不闪回 Loading。
@@ -331,7 +360,15 @@ class AiSettingsViewModel(
                 }
 
                 is AiChatResult.Failure -> {
-                    _connectivityTest.value = AiConnectivityTestUiState.Failed(result.error.message)
+                    val error = result.error
+                    log(
+                        true,
+                        "连通性测试失败：latency=${latencyMs}ms, " +
+                            "type=${error::class.simpleName ?: "Unknown"}, " +
+                            "requestId=${error.requestId ?: "none"}, " +
+                            "message=${error.message}",
+                    )
+                    _connectivityTest.value = AiConnectivityTestUiState.Failed(error.message)
                 }
             }
         }
@@ -365,6 +402,7 @@ internal fun formatConnectivityReply(raw: String): String {
 }
 
 private const val MAX_CONNECTIVITY_REPLY_CHARS = 32
+private const val CONNECTIVITY_LOG_TAG = "AiConnectivityTest"
 
 class AiSettingsViewModelFactory(
     private val repository: SettingsRepository,
@@ -375,7 +413,19 @@ class AiSettingsViewModelFactory(
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(AiSettingsViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return AiSettingsViewModel(repository, usageRepository, modelRepository, chatClient) as T
+            return AiSettingsViewModel(
+                repository = repository,
+                usageRepository = usageRepository,
+                modelRepository = modelRepository,
+                chatClient = chatClient,
+                log = { isError, message ->
+                    if (isError) {
+                        Log.w(CONNECTIVITY_LOG_TAG, message)
+                    } else {
+                        Log.i(CONNECTIVITY_LOG_TAG, message)
+                    }
+                },
+            ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }
