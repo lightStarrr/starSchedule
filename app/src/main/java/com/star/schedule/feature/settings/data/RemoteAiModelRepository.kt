@@ -13,6 +13,7 @@ import com.star.schedule.feature.settings.domain.AiModel
 import com.star.schedule.feature.settings.domain.AiReasoning
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import com.star.schedule.feature.settings.domain.AiReasoningMode
+import com.star.schedule.feature.settings.domain.AiVisionMode
 import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiModelRepository
 import kotlinx.serialization.SerialName
@@ -71,7 +72,12 @@ private fun AiModelListDto.toDomain() = AiModelCatalog(
         // alias 是落库与请求用的键，缺了这条就没法选；展示名缺失时退回 alias
         val alias = dto.alias?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val displayName = dto.displayName?.takeIf { it.isNotBlank() } ?: alias
-        AiModel(alias = alias, displayName = displayName, reasoning = dto.reasoning.toDomain())
+        AiModel(
+            alias = alias,
+            displayName = displayName,
+            reasoning = dto.reasoning.toDomain(),
+            visionMode = AiVisionMode.fromWire(dto.visionMode, dto.supportsVision),
+        )
     },
     defaultAlias = defaultAlias,
 )
@@ -100,6 +106,8 @@ private data class AiModelDto(
     @SerialName("alias") val alias: String? = null,
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("reasoning") val reasoning: AiReasoningDto? = null,
+    @SerialName("vision_mode") val visionMode: String? = null,
+    @SerialName("supports_vision") val supportsVision: Boolean? = null,
 )
 
 @Serializable

@@ -90,6 +90,9 @@ private fun mapErrorCode(
     status == 403 -> AiChatError.Unauthorized(code, message, requestId)
     code == "PAYLOAD_TOO_LARGE" || status == 413 -> AiChatError.PayloadTooLarge(
         maxInputBytes = details?.longOrNull("max_input_bytes")?.toInt(),
+        maxImages = details?.longOrNull("max_images")?.toInt(),
+        maxImageBytes = details?.longOrNull("max_image_bytes")?.toInt(),
+        maxTotalImageBytes = details?.longOrNull("max_total_image_bytes")?.toInt(),
         message = message,
         requestId = requestId,
     )

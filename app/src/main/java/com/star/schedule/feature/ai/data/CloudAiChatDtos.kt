@@ -50,8 +50,8 @@ internal data class CloudToolCallFunctionDto(
 @Serializable
 internal data class CloudChatMessageDto(
     @SerialName("role") val role: String,
-    // 不给默认值：assistant 仅带 tool_calls 时传 null 必须显式序列化成 "content":null。
-    @SerialName("content") val content: String?,
+    // 不给默认值：支持多模态分片数组（JsonArray）、assistant 仅带 tool_calls 时的 JsonNull 以及普通字符串（JsonPrimitive）。
+    @SerialName("content") val content: JsonElement,
     @SerialName("reasoning_content") val reasoningContent: String? = null,
     @SerialName("name") val name: String? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null,
@@ -132,6 +132,7 @@ internal data class CloudSseToolCallFunctionDeltaDto(
 internal data class CloudTokenUsageDto(
     @SerialName("prompt_tokens") val promptTokens: Int = 0,
     @SerialName("completion_tokens") val completionTokens: Int = 0,
+    @SerialName("cached_tokens") val cachedTokens: Int = 0,
     @SerialName("total_tokens") val totalTokens: Int = 0,
     @SerialName("estimated") val estimated: Boolean = false,
 )

@@ -54,6 +54,31 @@ data class AiReasoning(
 }
 
 /**
+ * 模型的图片理解能力。
+ *
+ * 与服务端 `vision_mode` 对齐：`supported` 已确认支持识图、`none` 已知不支持（传图直接 400）、
+ * `unknown` 尚未检测（允许尝试发图，由上游决定）。认不出的取值一律回退为 [Unknown]。
+ */
+enum class AiVisionMode {
+    Unknown,
+    None,
+    Supported,
+    ;
+
+    companion object {
+        fun fromWire(
+            value: String?,
+            supportsVisionFallback: Boolean? = null,
+        ): AiVisionMode = when (value) {
+            "supported" -> Supported
+            "none" -> None
+            "unknown" -> Unknown
+            else -> if (supportsVisionFallback == true) Supported else Unknown
+        }
+    }
+}
+
+/**
  * 云端可用的模型。
  *
  * 只保留选择器用得到的字段：菜单显示 [displayName]，落库与请求用 [alias]。
@@ -63,7 +88,14 @@ data class AiModel(
     val alias: String,
     val displayName: String,
     val reasoning: AiReasoning = AiReasoning(),
-)
+    val visionMode: AiVisionMode = AiVisionMode.Unknown,
+) {
+    val supportsVision: Boolean
+        get() = visionMode == AiVisionMode.Supported
+
+    val allowsImageInput: Boolean
+        get() = visionMode != AiVisionMode.None
+}
 
 data class AiModelCatalog(
     val models: List<AiModel> = emptyList(),

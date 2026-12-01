@@ -13,6 +13,7 @@ import com.star.schedule.feature.ai.domain.AiChatRequest
 import com.star.schedule.feature.ai.domain.AiChatResult
 import com.star.schedule.feature.ai.domain.AiChatRole
 import com.star.schedule.feature.ai.domain.AiChatStreamEvent
+import com.star.schedule.feature.ai.domain.AiContentPart
 import com.star.schedule.feature.ai.domain.AiPreferenceSnapshot
 import com.star.schedule.feature.ai.domain.AiPreferenceSource
 import com.star.schedule.feature.settings.domain.AiModel
@@ -21,6 +22,7 @@ import com.star.schedule.feature.settings.domain.AiModelRepository
 import com.star.schedule.feature.settings.domain.AiReasoning
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import com.star.schedule.feature.settings.domain.AiReasoningMode
+import com.star.schedule.feature.settings.domain.AiVisionMode
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -156,6 +158,60 @@ class DefaultAiChatClientTest {
         assertTrue(second is AiChatResult.Success)
         assertEquals(2, catalogFetches)
         assertFalse(ApiJson.decodeFromString<JsonObject>(lastSentBody).containsKey("reasoning_effort"))
+    }
+
+    @Test
+    fun `blocks image request locally when model visionMode is none and allows supported or unknown`() = runTest {
+        val prefs = MutableStateFlow(
+            AiPreferenceSnapshot(
+                cloudEnabled = true,
+                selectedProviderId = Constants.AI_PROVIDER_CLOUD,
+                selectedModelAlias = null,
+            ),
+        )
+        var chatCalls = 0
+        val visionCatalog = AiModelCatalog(
+            models = listOf(
+                AiModel(alias = "text-only", displayName = "Text Only", visionMode = AiVisionMode.None),
+                AiModel(alias = "vision-ok", displayName = "Vision OK", visionMode = AiVisionMode.Supported),
+                AiModel(alias = "vision-unknown", displayName = "Vision Unknown", visionMode = AiVisionMode.Unknown),
+            ),
+            defaultAlias = "text-only",
+        )
+        val client = buildClient(
+            prefs = prefs,
+            modelRepo = FakeModelRepo { Result.success(visionCatalog) },
+            transport = { req ->
+                chatCalls++
+                responseOf(req, 200, successCompletionBody)
+            },
+        )
+        val imageRequest = AiChatRequest(
+            messages = listOf(
+                AiChatMessage(
+                    role = AiChatRole.User,
+                    parts = listOf(AiContentPart.ImageUrl.fromBytes("image/png", byteArrayOf(1, 2, 3))),
+                ),
+            ),
+        )
+
+        // 默认模型 visionMode == None 时，带图请求直接本地拦截不打网络
+        val blocked = client.complete(imageRequest) as AiChatResult.Failure
+        assertTrue(blocked.error is AiChatError.VisionNotSupported)
+        assertEquals(0, chatCalls)
+
+        val blockedStream = client.stream(imageRequest).toList()
+        assertTrue((blockedStream.single() as AiChatStreamEvent.Failed).error is AiChatError.VisionNotSupported)
+        assertEquals(0, chatCalls)
+
+        // 切换到 Supported 或 Unknown 模型时正常发送请求
+        prefs.value = prefs.value.copy(selectedModelAlias = "vision-ok")
+        assertTrue(client.complete(imageRequest) is AiChatResult.Success)
+        assertEquals(1, chatCalls)
+
+        prefs.value = prefs.value.copy(selectedModelAlias = "vision-unknown")
+        assertTrue(client.complete(imageRequest) is AiChatResult.Success)
+        assertEquals(2, chatCalls)
     }
 
     private fun TestScope.buildClient(

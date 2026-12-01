@@ -16,6 +16,7 @@ import com.star.schedule.feature.ai.domain.AiChatRequestValidator
 import com.star.schedule.feature.ai.domain.AiChatResult
 import com.star.schedule.feature.ai.domain.AiChatRole
 import com.star.schedule.feature.ai.domain.AiChatStreamEvent
+import com.star.schedule.feature.ai.domain.AiContentPart
 import com.star.schedule.feature.ai.domain.AiTokenUsage
 import com.star.schedule.feature.ai.domain.AiTool
 import com.star.schedule.feature.ai.domain.AiToolCall
@@ -37,8 +38,11 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -304,13 +308,12 @@ internal class CloudAiChatTransport(
     }
 
     private fun AiChatMessage.toDto(): CloudChatMessageDto {
-        // assistant 仅带 tool_calls 时写 "content":null，与服务端 Message.MarshalJSON 及 OpenAI 规范一致。
-        val serializedContent: String? =
-            if (role == AiChatRole.Assistant && content.isEmpty() && toolCalls.isNotEmpty()) {
-                null
-            } else {
-                content
-            }
+        // 多模态消息编码为 JSON 数组；assistant 仅带 tool_calls 时写 "content":null；其余保持纯文本字符串。
+        val serializedContent: JsonElement = when {
+            parts.isNotEmpty() -> parts.toJsonArray()
+            role == AiChatRole.Assistant && content.isEmpty() && toolCalls.isNotEmpty() -> JsonNull
+            else -> JsonPrimitive(content)
+        }
         return CloudChatMessageDto(
             role = role.wireValue,
             content = serializedContent,
@@ -319,6 +322,31 @@ internal class CloudAiChatTransport(
             toolCallId = toolCallId,
             toolCalls = toolCalls.takeIf { it.isNotEmpty() }?.map { it.toDto() },
         )
+    }
+
+    private fun List<AiContentPart>.toJsonArray(): JsonArray = buildJsonArray {
+        for (part in this@toJsonArray) {
+            when (part) {
+                is AiContentPart.Text -> add(
+                    buildJsonObject {
+                        put("type", "text")
+                        put("text", part.text)
+                    },
+                )
+
+                is AiContentPart.ImageUrl -> add(
+                    buildJsonObject {
+                        put("type", "image_url")
+                        putJsonObject("image_url") {
+                            put("url", part.url)
+                            part.detail?.let { detail ->
+                                put("detail", detail.wireValue)
+                            }
+                        }
+                    },
+                )
+            }
+        }
     }
 
     private fun AiTool.toDto() = CloudToolDto(
@@ -384,6 +412,7 @@ internal class CloudAiChatTransport(
         completionTokens = completionTokens,
         totalTokens = totalTokens,
         estimated = estimated,
+        cachedTokens = cachedTokens,
     )
 
     companion object {

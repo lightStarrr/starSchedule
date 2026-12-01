@@ -6,6 +6,7 @@ import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiReasoning
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import com.star.schedule.feature.settings.domain.AiReasoningMode
+import com.star.schedule.feature.settings.domain.AiVisionMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,24 +23,28 @@ class AiChatConfigResolverTest {
             efforts = listOf(AiReasoningEffort.Low, AiReasoningEffort.High),
             defaultEffort = AiReasoningEffort.Low,
         ),
+        visionMode = AiVisionMode.Supported,
     )
 
     private val fixedModel = AiModel(
         alias = "reasoner-fixed",
         displayName = "Fixed",
         reasoning = AiReasoning(mode = AiReasoningMode.Fixed),
+        visionMode = AiVisionMode.None,
     )
 
     private val noneModel = AiModel(
         alias = "plain-none",
         displayName = "Plain",
         reasoning = AiReasoning(mode = AiReasoningMode.None),
+        visionMode = AiVisionMode.None,
     )
 
     private val unknownModel = AiModel(
         alias = "unprobed",
         displayName = "Unknown",
         reasoning = AiReasoning(mode = AiReasoningMode.Unknown),
+        visionMode = AiVisionMode.Unknown,
     )
 
     private val catalog = AiModelCatalog(
@@ -145,6 +150,55 @@ class AiChatConfigResolverTest {
         assertEquals(
             ResolvedCloudChatOptions("gpt-adjustable", AiReasoningEffort.High),
             AiChatConfigResolver.resolveCloudOptions(prefs, request, catalog),
+        )
+    }
+
+    @Test
+    fun `checkVisionSupport blocks confirmed none models and allows supported, unknown, or missing catalog`() {
+        val imageRequest = AiChatRequest(
+            messages = listOf(
+                AiChatMessage(
+                    role = AiChatRole.User,
+                    parts = listOf(
+                        AiContentPart.Text("识别"),
+                        AiContentPart.ImageUrl.fromBytes("image/png", byteArrayOf(1, 2, 3)),
+                    ),
+                ),
+            ),
+        )
+        val textRequest = AiChatRequest(messages = listOf(AiChatMessage(AiChatRole.User, "hi")))
+
+        val blockedPrefs = AiPreferenceSnapshot(
+            selectedProviderId = Constants.AI_PROVIDER_CLOUD,
+            selectedModelAlias = "plain-none",
+        )
+        val visionError = AiChatConfigResolver.checkVisionSupport(blockedPrefs, imageRequest, catalog)
+        assertEquals("plain-none", visionError?.modelAlias)
+        assertEquals("Plain", visionError?.modelDisplayName)
+        assertNull(AiChatConfigResolver.checkVisionSupport(blockedPrefs, textRequest, catalog))
+        assertNull(AiChatConfigResolver.checkVisionSupport(blockedPrefs, imageRequest, catalog = null))
+
+        // Supported / Unknown / 显式请求覆盖为 Supported 均放行
+        assertNull(
+            AiChatConfigResolver.checkVisionSupport(
+                AiPreferenceSnapshot(selectedProviderId = Constants.AI_PROVIDER_CLOUD, selectedModelAlias = "gpt-adjustable"),
+                imageRequest,
+                catalog,
+            ),
+        )
+        assertNull(
+            AiChatConfigResolver.checkVisionSupport(
+                AiPreferenceSnapshot(selectedProviderId = Constants.AI_PROVIDER_CLOUD, selectedModelAlias = "unprobed"),
+                imageRequest,
+                catalog,
+            ),
+        )
+        assertNull(
+            AiChatConfigResolver.checkVisionSupport(
+                blockedPrefs,
+                imageRequest.copy(modelAlias = "gpt-adjustable"),
+                catalog,
+            ),
         )
     }
 }

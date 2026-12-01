@@ -12,6 +12,8 @@ import com.star.schedule.feature.ai.domain.AiChatRequest
 import com.star.schedule.feature.ai.domain.AiChatResult
 import com.star.schedule.feature.ai.domain.AiChatRole
 import com.star.schedule.feature.ai.domain.AiChatStreamEvent
+import com.star.schedule.feature.ai.domain.AiContentPart
+import com.star.schedule.feature.ai.domain.AiImageDetail
 import com.star.schedule.feature.ai.domain.AiTool
 import com.star.schedule.feature.ai.domain.AiToolCall
 import com.star.schedule.feature.ai.domain.AiToolCallFunction
@@ -460,6 +462,79 @@ class CloudAiChatTransportTest {
             ),
             completed.toolCalls[1],
         )
+    }
+
+    @Test
+    fun `complete encodes multimodal content array and parses cached_tokens`() = runTest {
+        var sentBody = ""
+        val transport = createTransport(
+            fakeTransport { request ->
+                sentBody = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+                responseOf(
+                    request = request,
+                    code = 200,
+                    body = """
+                        {
+                          "id": "chat-vision",
+                          "model": "qwen-vl",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "message": { "role": "assistant", "content": "识别完成" },
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 1200,
+                            "completion_tokens": 80,
+                            "cached_tokens": 600,
+                            "total_tokens": 1280,
+                            "estimated": false
+                          },
+                          "request_id": "req-vision"
+                        }
+                    """.trimIndent(),
+                )
+            },
+        )
+
+        val imgHigh = AiContentPart.ImageUrl.fromBytes("image/jpeg", byteArrayOf(1, 2, 3), AiImageDetail.High)
+        val imgNoDetail = AiContentPart.ImageUrl.fromBytes("image/png", byteArrayOf(4, 5, 6))
+        val result = transport.complete(
+            request = AiChatRequest(
+                messages = listOf(
+                    AiChatMessage(AiChatRole.System, "提取课表"),
+                    AiChatMessage(
+                        role = AiChatRole.User,
+                        parts = listOf(
+                            AiContentPart.Text("请解析图片"),
+                            imgHigh,
+                            imgNoDetail,
+                        ),
+                    ),
+                ),
+            ),
+            options = ResolvedCloudChatOptions("qwen-vl", null),
+        ) as AiChatResult.Success
+
+        assertEquals(600, result.completion.usage?.cachedTokens)
+
+        val sentJson = ApiJson.decodeFromString<JsonObject>(sentBody)
+        val messages = sentJson["messages"]!!.jsonArray
+        assertEquals("提取课表", messages[0].jsonObject["content"]?.jsonPrimitive?.content)
+
+        val userParts = messages[1].jsonObject["content"]!!.jsonArray
+        assertEquals(3, userParts.size)
+        assertEquals("text", userParts[0].jsonObject["type"]?.jsonPrimitive?.content)
+        assertEquals("请解析图片", userParts[0].jsonObject["text"]?.jsonPrimitive?.content)
+
+        val highImgJson = userParts[1].jsonObject["image_url"]!!.jsonObject
+        assertEquals(imgHigh.url, highImgJson["url"]?.jsonPrimitive?.content)
+        assertEquals("high", highImgJson["detail"]?.jsonPrimitive?.content)
+
+        val noDetailImgJson = userParts[2].jsonObject["image_url"]!!.jsonObject
+        assertEquals(imgNoDetail.url, noDetailImgJson["url"]?.jsonPrimitive?.content)
+        assertFalse(noDetailImgJson.containsKey("detail"))
     }
 
     private fun TestScope.createTransport(interceptor: Interceptor): CloudAiChatTransport {

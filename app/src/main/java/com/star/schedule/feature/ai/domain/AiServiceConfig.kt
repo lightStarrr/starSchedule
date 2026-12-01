@@ -10,6 +10,9 @@ data class AiLimits(
     val maxInputBytes: Int,
     val dailyTokenQuota: Long,
     val quotaUnlimited: Boolean,
+    val maxImages: Int = AiChatRequestValidator.DEFAULT_MAX_IMAGES,
+    val maxImageBytes: Int = AiChatRequestValidator.DEFAULT_MAX_IMAGE_BYTES,
+    val maxTotalImageBytes: Int = AiChatRequestValidator.DEFAULT_MAX_TOTAL_IMAGE_BYTES,
 )
 
 data class AiServiceConfig(

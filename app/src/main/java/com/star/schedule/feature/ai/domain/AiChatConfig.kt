@@ -1,6 +1,7 @@
 package com.star.schedule.feature.ai.domain
 
 import com.star.schedule.core.common.Constants
+import com.star.schedule.feature.settings.domain.AiModel
 import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import kotlinx.coroutines.flow.Flow
@@ -47,21 +48,9 @@ object AiChatConfigResolver {
         request: AiChatRequest,
         catalog: AiModelCatalog?,
     ): ResolvedCloudChatOptions {
-        val explicitModel = request.modelAlias?.takeIf { it.isNotBlank() }
-        val preferredModel = preferences.selectedModelAlias?.takeIf { it.isNotBlank() }
-        val resolvedAlias = when {
-            explicitModel != null -> explicitModel
-            preferredModel == null -> null
-            catalog != null && catalog.find(preferredModel) == null -> null
-            else -> preferredModel
-        }
-
+        val resolvedAlias = resolveAlias(preferences, request, catalog)
         val requestedEffort = request.reasoningEffort ?: preferences.selectedReasoningEffort
-        val targetModel = when {
-            catalog == null -> null
-            resolvedAlias == null -> catalog.defaultModel
-            else -> catalog.find(resolvedAlias)
-        }
+        val targetModel = resolveTargetModel(resolvedAlias, catalog)
         val resolvedEffort = if (
             requestedEffort != null &&
             targetModel != null &&
@@ -77,5 +66,48 @@ object AiChatConfigResolver {
             modelAlias = resolvedAlias,
             reasoningEffort = resolvedEffort,
         )
+    }
+
+    /**
+     * 检查带图请求在已确认模型不支持识图时（`visionMode == None`）是否应前置拦截。
+     * `Unknown`、`Supported`、无图或目录缺失时均放行，由服务端与上游决定。
+     */
+    fun checkVisionSupport(
+        preferences: AiPreferenceSnapshot,
+        request: AiChatRequest,
+        catalog: AiModelCatalog?,
+    ): AiChatError.VisionNotSupported? {
+        if (!request.hasImages || catalog == null) return null
+        val resolvedAlias = resolveAlias(preferences, request, catalog)
+        val targetModel = resolveTargetModel(resolvedAlias, catalog) ?: return null
+        if (targetModel.allowsImageInput) return null
+        return AiChatError.VisionNotSupported(
+            modelAlias = targetModel.alias,
+            modelDisplayName = targetModel.displayName,
+        )
+    }
+
+    private fun resolveAlias(
+        preferences: AiPreferenceSnapshot,
+        request: AiChatRequest,
+        catalog: AiModelCatalog?,
+    ): String? {
+        val explicitModel = request.modelAlias?.takeIf { it.isNotBlank() }
+        val preferredModel = preferences.selectedModelAlias?.takeIf { it.isNotBlank() }
+        return when {
+            explicitModel != null -> explicitModel
+            preferredModel == null -> null
+            catalog != null && catalog.find(preferredModel) == null -> null
+            else -> preferredModel
+        }
+    }
+
+    private fun resolveTargetModel(
+        resolvedAlias: String?,
+        catalog: AiModelCatalog?,
+    ): AiModel? = when {
+        catalog == null -> null
+        resolvedAlias == null -> catalog.defaultModel
+        else -> catalog.find(resolvedAlias)
     }
 }

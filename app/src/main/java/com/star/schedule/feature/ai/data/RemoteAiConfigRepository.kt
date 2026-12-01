@@ -8,6 +8,7 @@ import com.star.schedule.core.network.ApiResult
 import com.star.schedule.core.network.ApiUrlValidator
 import com.star.schedule.core.network.RetryPolicy
 import com.star.schedule.core.telemetry.Telemetry
+import com.star.schedule.feature.ai.domain.AiChatRequestValidator
 import com.star.schedule.feature.ai.domain.AiConfigRepository
 import com.star.schedule.feature.ai.domain.AiLimits
 import com.star.schedule.feature.ai.domain.AiServiceConfig
@@ -16,6 +17,7 @@ import com.star.schedule.feature.settings.domain.AiReasoning
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import com.star.schedule.feature.settings.domain.AiReasoningMode
 import com.star.schedule.feature.settings.domain.AiUsage
+import com.star.schedule.feature.settings.domain.AiVisionMode
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -66,6 +68,7 @@ private fun AiConfigDto.toDomain(): AiServiceConfig {
             alias = alias,
             displayName = displayName,
             reasoning = model.reasoning.toDomain(),
+            visionMode = AiVisionMode.fromWire(model.visionMode, model.supportsVision),
         ),
         limits = AiLimits(
             rpm = limits.rpm,
@@ -74,6 +77,12 @@ private fun AiConfigDto.toDomain(): AiServiceConfig {
             maxInputBytes = limits.maxInputBytes,
             dailyTokenQuota = limits.dailyTokenQuota,
             quotaUnlimited = unlimited,
+            maxImages = limits.maxImages?.takeIf { it > 0 }
+                ?: AiChatRequestValidator.DEFAULT_MAX_IMAGES,
+            maxImageBytes = limits.maxImageBytes?.takeIf { it > 0 }
+                ?: AiChatRequestValidator.DEFAULT_MAX_IMAGE_BYTES,
+            maxTotalImageBytes = limits.maxTotalImageBytes?.takeIf { it > 0 }
+                ?: AiChatRequestValidator.DEFAULT_MAX_TOTAL_IMAGE_BYTES,
         ),
         usage = AiUsage(
             dailyQuota = limits.dailyTokenQuota,
@@ -107,6 +116,8 @@ private data class AiConfigModelDto(
     @SerialName("alias") val alias: String = "",
     @SerialName("display_name") val displayName: String? = null,
     @SerialName("reasoning") val reasoning: AiConfigReasoningDto? = null,
+    @SerialName("vision_mode") val visionMode: String? = null,
+    @SerialName("supports_vision") val supportsVision: Boolean? = null,
 )
 
 @Serializable
@@ -124,6 +135,9 @@ private data class AiConfigLimitsDto(
     @SerialName("max_input_bytes") val maxInputBytes: Int,
     @SerialName("daily_token_quota") val dailyTokenQuota: Long,
     @SerialName("quota_unlimited") val quotaUnlimited: Boolean? = null,
+    @SerialName("max_images") val maxImages: Int? = null,
+    @SerialName("max_image_bytes") val maxImageBytes: Int? = null,
+    @SerialName("max_total_image_bytes") val maxTotalImageBytes: Int? = null,
 )
 
 @Serializable

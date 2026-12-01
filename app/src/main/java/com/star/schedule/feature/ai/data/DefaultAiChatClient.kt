@@ -71,6 +71,13 @@ internal class DefaultAiChatClient(
         } else {
             null
         }
+        AiChatConfigResolver.checkVisionSupport(
+            preferences = prefs,
+            request = request,
+            catalog = catalog,
+        )?.let { visionError ->
+            return PreparedOptions.Blocked(visionError)
+        }
         val resolved = AiChatConfigResolver.resolveCloudOptions(
             preferences = prefs,
             request = request,
@@ -85,7 +92,7 @@ internal class DefaultAiChatClient(
     ): Boolean {
         val hasEffort = (request.reasoningEffort ?: prefs.selectedReasoningEffort) != null
         val hasPreferredModel = !prefs.selectedModelAlias.isNullOrBlank()
-        return hasEffort || hasPreferredModel
+        return hasEffort || hasPreferredModel || request.hasImages
     }
 
     private sealed interface PreparedOptions {

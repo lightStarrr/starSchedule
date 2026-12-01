@@ -6,6 +6,7 @@ import com.star.schedule.core.network.errorBody
 import com.star.schedule.core.network.fakeTransport
 import com.star.schedule.core.network.responseOf
 import com.star.schedule.feature.settings.domain.AiModelCatalog
+import com.star.schedule.feature.settings.domain.AiVisionMode
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -67,6 +68,39 @@ class RemoteAiModelRepositoryTest {
 
         assertEquals("model-a", catalog.defaultModel?.alias)
         assertEquals("模型甲", catalog.defaultModel?.displayName)
+    }
+
+    @Test
+    fun `parses vision_mode with supports_vision fallback and safe unknown default`() = runTest {
+        val repository = repository { request ->
+            responseOf(
+                request,
+                200,
+                """
+                {
+                  "items": [
+                    { "alias": "m-supported", "vision_mode": "supported", "supports_vision": true },
+                    { "alias": "m-none", "vision_mode": "none", "supports_vision": false },
+                    { "alias": "m-unknown", "vision_mode": "unknown" },
+                    { "alias": "m-future-true", "vision_mode": "future_mode", "supports_vision": true },
+                    { "alias": "m-missing" }
+                  ],
+                  "default": "m-supported"
+                }
+                """.trimIndent(),
+            )
+        }
+
+        val catalog = repository.fetchModels().getOrThrow()
+
+        assertEquals(AiVisionMode.Supported, catalog.find("m-supported")?.visionMode)
+        assertTrue(catalog.find("m-supported")?.supportsVision == true)
+        assertEquals(AiVisionMode.None, catalog.find("m-none")?.visionMode)
+        assertTrue(catalog.find("m-none")?.allowsImageInput == false)
+        assertEquals(AiVisionMode.Unknown, catalog.find("m-unknown")?.visionMode)
+        assertTrue(catalog.find("m-unknown")?.allowsImageInput == true)
+        assertEquals(AiVisionMode.Supported, catalog.find("m-future-true")?.visionMode)
+        assertEquals(AiVisionMode.Unknown, catalog.find("m-missing")?.visionMode)
     }
 
     @Test

@@ -5,8 +5,10 @@ import com.star.schedule.core.network.TEST_BASE_URL
 import com.star.schedule.core.network.errorBody
 import com.star.schedule.core.network.fakeTransport
 import com.star.schedule.core.network.responseOf
+import com.star.schedule.feature.ai.domain.AiChatRequestValidator
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import com.star.schedule.feature.settings.domain.AiReasoningMode
+import com.star.schedule.feature.settings.domain.AiVisionMode
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -31,6 +33,8 @@ class RemoteAiConfigRepositoryTest {
                   "model": {
                     "alias": "deepseek-chat",
                     "display_name": "DeepSeek Chat",
+                    "vision_mode": "supported",
+                    "supports_vision": true,
                     "reasoning": { "mode": "effort", "efforts": ["minimal", "low", "medium", "high"], "default": "medium" }
                   },
                   "limits": {
@@ -38,6 +42,9 @@ class RemoteAiConfigRepositoryTest {
                     "inflight": 2,
                     "max_output_tokens": 4096,
                     "max_input_bytes": 131072,
+                    "max_images": 6,
+                    "max_image_bytes": 2097152,
+                    "max_total_image_bytes": 8388608,
                     "daily_token_quota": 200000,
                     "quota_unlimited": false
                   },
@@ -55,10 +62,14 @@ class RemoteAiConfigRepositoryTest {
         val config = repository.fetchConfig().getOrThrow()
 
         assertEquals("deepseek-chat", config.model.alias)
+        assertEquals(AiVisionMode.Supported, config.model.visionMode)
         assertEquals(AiReasoningMode.Effort, config.model.reasoning.mode)
         assertEquals(AiReasoningEffort.Medium, config.model.reasoning.defaultEffort)
         assertEquals(20, config.limits.rpm)
         assertEquals(131072, config.limits.maxInputBytes)
+        assertEquals(6, config.limits.maxImages)
+        assertEquals(2097152, config.limits.maxImageBytes)
+        assertEquals(8388608, config.limits.maxTotalImageBytes)
         assertEquals(false, config.limits.quotaUnlimited)
         assertEquals(198500L, config.usage.remainingTokens)
     }
@@ -81,6 +92,10 @@ class RemoteAiConfigRepositoryTest {
         val unlimited = unlimitedRepo.fetchConfig().getOrThrow()
         assertTrue(unlimited.limits.quotaUnlimited)
         assertNull(unlimited.usage.remainingTokens)
+        assertEquals(AiVisionMode.Unknown, unlimited.model.visionMode)
+        assertEquals(AiChatRequestValidator.DEFAULT_MAX_IMAGES, unlimited.limits.maxImages)
+        assertEquals(AiChatRequestValidator.DEFAULT_MAX_IMAGE_BYTES, unlimited.limits.maxImageBytes)
+        assertEquals(AiChatRequestValidator.DEFAULT_MAX_TOTAL_IMAGE_BYTES, unlimited.limits.maxTotalImageBytes)
 
         val unconfiguredRepo = repository { request ->
             responseOf(request, 503, errorBody("AI_NOT_CONFIGURED", "服务端尚未配置可用模型"))
