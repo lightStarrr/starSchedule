@@ -18,7 +18,6 @@ class RoomImportedTimetableWriter(
         val timetableId = repository.insertTimetableWithReminders(
             TimetableEntity(
                 name = plan.timetableName ?: defaultTimetableName,
-                showWeekend = plan.showWeekend,
                 startDate = plan.startDate ?: currentDate().toString(),
             ),
         )

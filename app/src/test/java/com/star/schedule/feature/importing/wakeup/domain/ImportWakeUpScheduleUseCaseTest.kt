@@ -12,7 +12,6 @@ import org.junit.Test
 class ImportWakeUpScheduleUseCaseTest {
     private val plan = ImportedTimetablePlan(
         timetableName = "测试课表",
-        showWeekend = true,
         startDate = "2026-09-21",
         lessonTimes = emptyList(),
         courses = emptyList(),

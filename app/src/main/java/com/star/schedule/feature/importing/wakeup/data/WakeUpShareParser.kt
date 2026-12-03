@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
@@ -41,7 +40,6 @@ class WakeUpShareParser(
 
         return ImportedTimetablePlan(
             timetableName = config["tableName"]?.jsonPrimitive?.contentOrNull,
-            showWeekend = config["showSun"]?.jsonPrimitive?.boolean ?: true,
             startDate = config["startDate"]?.jsonPrimitive?.contentOrNull?.let(::parseWakeUpDate),
             lessonTimes = parseLessonTimes(lessonTimes, visibleNodeLimit(config["nodes"])),
             courses = parseCourses(courses, courseDetails),

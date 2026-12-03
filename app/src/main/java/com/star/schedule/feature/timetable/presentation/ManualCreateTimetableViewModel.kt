@@ -87,7 +87,6 @@ class ManualCreateTimetableViewModel(
             val timetableId = timetableRepository.insertTimetableWithReminders(
                 TimetableEntity(
                     name = state.name.trim(),
-                    showWeekend = true,
                     startDate = state.startDate.toString(),
                 ),
             )

@@ -3,7 +3,6 @@ package com.star.schedule.feature.importing.sleepdown.data
 import com.star.schedule.feature.importing.sleepdown.domain.SleepDownUnsupportedPayloadException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SleepDownShareParserTest {
@@ -38,7 +37,6 @@ class SleepDownShareParserTest {
         assertEquals(1, course.dayOfWeek)
         assertEquals(listOf(1, 2), course.periods)
         assertEquals(listOf(1, 2, 3), course.weeks)
-        assertEquals(false, plan.showWeekend)
     }
 
     @Test
@@ -81,16 +79,6 @@ class SleepDownShareParserTest {
         )
         assertEquals(1, plan.courses.size)
         assertEquals("有效", plan.courses[0].name)
-    }
-
-    @Test
-    fun `weekend courses enable showWeekend`() {
-        val plan = parser.parse(
-            payload(
-                courses = """[{"name":"周末课","day":7,"startSection":1,"endSection":1,"weeks":[1]}]""",
-            ),
-        )
-        assertTrue(plan.showWeekend)
     }
 
     @Test

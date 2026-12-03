@@ -22,7 +22,6 @@ class WakeUpShareParserTest {
         val plan = parser.parse(envelope(payload))
 
         assertEquals("测试课表", plan.timetableName)
-        assertEquals(false, plan.showWeekend)
         assertEquals("2026-09-02", plan.startDate)
         assertEquals(1, plan.lessonTimes.size)
         assertEquals(1, plan.lessonTimes.single().period)

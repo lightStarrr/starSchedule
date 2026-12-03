@@ -35,8 +35,8 @@ class ReminderRepositoryTest {
     )
     private val lessonTimes = mutableListOf<LessonTimeEntity>()
     private val timetables = mutableListOf(
-        TimetableEntity(1L, "课表一", true, "2026-09-01"),
-        TimetableEntity(2L, "课表二", true, "2026-09-01"),
+        TimetableEntity(id = 1L, name = "课表一", startDate = "2026-09-01"),
+        TimetableEntity(id = 2L, name = "课表二", startDate = "2026-09-01"),
     )
     private val events = mutableListOf<String>()
 

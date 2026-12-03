@@ -14,7 +14,6 @@ class TimetablePreviewGridTest {
     private val timetable = TimetableEntity(
         id = 1,
         name = "测试课表",
-        showWeekend = true,
         startDate = "2025-09-01", // 周一
         rowHeight = 72,
     )

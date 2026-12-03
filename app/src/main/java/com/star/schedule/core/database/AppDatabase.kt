@@ -38,7 +38,7 @@ import com.star.schedule.core.database.entity.TimetableEntity
         DayNoteEntity::class,
         HolidayEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -229,6 +229,33 @@ abstract class AppDatabase : RoomDatabase() {
                     """.trimIndent(),
                 )
                 db.execSQL("DROP TABLE `_legacy_course`")
+            }
+        }
+
+        // 从版本13迁移到版本14：移除废弃的 showWeekend 列（界面已改为按课程自动判断是否显示周末）。
+        // minSdk=33 的系统 SQLite 尚未支持 ALTER TABLE DROP COLUMN，采用重建表方式保留原有数据与外键目标。
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `_new_timetable` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `startDate` TEXT NOT NULL,
+                        `showFuture` INTEGER NOT NULL,
+                        `rowHeight` INTEGER NOT NULL,
+                        `reminderTime` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `_new_timetable` (`id`, `name`, `startDate`, `showFuture`, `rowHeight`, `reminderTime`)
+                    SELECT `id`, `name`, `startDate`, `showFuture`, `rowHeight`, `reminderTime` FROM `timetable`
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE `timetable`")
+                db.execSQL("ALTER TABLE `_new_timetable` RENAME TO `timetable`")
             }
         }
     }

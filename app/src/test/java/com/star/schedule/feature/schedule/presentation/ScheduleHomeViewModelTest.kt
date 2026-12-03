@@ -80,14 +80,12 @@ class ScheduleHomeViewModelTest {
                 1L to TimetableEntity(
                     id = 1L,
                     name = "A",
-                    showWeekend = true,
                     startDate = "2026-09-07",
                     rowHeight = 64,
                 ),
                 2L to TimetableEntity(
                     id = 2L,
                     name = "B",
-                    showWeekend = false,
                     startDate = "2026-08-31",
                     rowHeight = 56,
                 ),

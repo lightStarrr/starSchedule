@@ -19,7 +19,6 @@ class WakeUpScheduleMapperTest {
     private val timetable = TimetableEntity(
         id = 1,
         name = "测试课表",
-        showWeekend = true,
         startDate = "2026-09-14"
     )
     private val lessonTimes = listOf(

@@ -83,7 +83,6 @@ class SleepDownShareParser(
         }
         return ImportedTimetablePlan(
             timetableName = null,
-            showWeekend = courses.any { it.dayOfWeek >= SATURDAY },
             startDate = root.config?.semesterStartDate?.let(::parseDateOrNull),
             lessonTimes = slots.map { (number, start, end) ->
                 ImportedLessonTime(
@@ -157,7 +156,6 @@ class SleepDownShareParser(
 
     private companion object {
         val CLOCK_PATTERN = "^(\\d{1,2}):(\\d{2})$".toRegex()
-        const val SATURDAY = 6
         const val DAYS_PER_WEEK = 7
     }
 }

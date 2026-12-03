@@ -2,7 +2,6 @@ package com.star.schedule.feature.importing.sharecode.domain
 
 data class ImportedTimetablePlan(
     val timetableName: String?,
-    val showWeekend: Boolean,
     val startDate: String?,
     val lessonTimes: List<ImportedLessonTime>,
     val courses: List<ImportedCourse>,

@@ -335,7 +335,7 @@ private class FakeTemplateRepository : ScheduleRepository {
     private val templates = MutableStateFlow<List<LessonTimeTemplateEntity>>(emptyList())
     private val items = MutableStateFlow<List<LessonTimeTemplateItemEntity>>(emptyList())
     private val timetable = MutableStateFlow<TimetableEntity?>(
-        TimetableEntity(id = 5L, name = "2026 秋季学期", showWeekend = false, startDate = "2026-09-01"),
+        TimetableEntity(id = 5L, name = "2026 秋季学期", startDate = "2026-09-01"),
     )
     private val courses = MutableStateFlow<List<ScheduledCourse>>(emptyList())
 
