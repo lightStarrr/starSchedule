@@ -34,6 +34,21 @@ internal data class CloudToolFunctionDto(
 )
 
 @Serializable
+internal data class CloudRequestToolCallDto(
+    // 请求侧禁止设置默认值，确保 ApiJson(encodeDefaults=false) 始终显式写入 "type":"function" 等字段。
+    @SerialName("id") val id: String,
+    @SerialName("type") val type: String,
+    @SerialName("function") val function: CloudRequestToolCallFunctionDto,
+    @SerialName("extra_content") val extraContent: JsonElement? = null,
+)
+
+@Serializable
+internal data class CloudRequestToolCallFunctionDto(
+    @SerialName("name") val name: String,
+    @SerialName("arguments") val arguments: String,
+)
+
+@Serializable
 internal data class CloudToolCallDto(
     @SerialName("id") val id: String = "",
     @SerialName("type") val type: String = "function",
@@ -55,7 +70,7 @@ internal data class CloudChatMessageDto(
     @SerialName("reasoning_content") val reasoningContent: String? = null,
     @SerialName("name") val name: String? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null,
-    @SerialName("tool_calls") val toolCalls: List<CloudToolCallDto>? = null,
+    @SerialName("tool_calls") val toolCalls: List<CloudRequestToolCallDto>? = null,
 )
 
 @Serializable

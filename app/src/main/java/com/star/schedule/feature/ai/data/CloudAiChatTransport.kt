@@ -359,10 +359,10 @@ internal class CloudAiChatTransport(
         ),
     )
 
-    private fun AiToolCall.toDto() = CloudToolCallDto(
+    private fun AiToolCall.toDto() = CloudRequestToolCallDto(
         id = id,
         type = type,
-        function = CloudToolCallFunctionDto(
+        function = CloudRequestToolCallFunctionDto(
             name = function.name,
             arguments = function.arguments,
         ),

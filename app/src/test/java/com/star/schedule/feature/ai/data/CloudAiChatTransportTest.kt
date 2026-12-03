@@ -415,11 +415,58 @@ class CloudAiChatTransportTest {
         val assistantMsg = secondSentJson["messages"]!!.jsonArray[1].jsonObject
         assertEquals(JsonNull, assistantMsg["content"])
         assertEquals("先查周三课表", assistantMsg["reasoning_content"]?.jsonPrimitive?.content)
+        val replayedToolCall = assistantMsg["tool_calls"]!!.jsonArray[0].jsonObject
+        assertEquals("call_001", replayedToolCall["id"]?.jsonPrimitive?.content)
+        assertEquals("function", replayedToolCall["type"]?.jsonPrimitive?.content)
+        val replayedFn = replayedToolCall["function"]!!.jsonObject
+        assertEquals("get_schedule", replayedFn["name"]?.jsonPrimitive?.content)
+        assertEquals("""{"weekday":3}""", replayedFn["arguments"]?.jsonPrimitive?.content)
         assertEquals(
             "sig1",
-            assistantMsg["tool_calls"]!!.jsonArray[0].jsonObject["extra_content"]!!
+            replayedToolCall["extra_content"]!!
                 .jsonObject["google"]!!.jsonObject["thought_signature"]!!.jsonPrimitive.content,
         )
+    }
+
+    @Test
+    fun `complete explicitly serializes tool_calls type function and empty arguments on replay`() = runTest {
+        var sentBody = ""
+        val transport = createTransport(
+            fakeTransport { request ->
+                sentBody = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+                responseOf(
+                    request = request,
+                    code = 200,
+                    body = """{"id":"2","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}""",
+                )
+            },
+        )
+
+        transport.complete(
+            request = AiChatRequest(
+                messages = listOf(
+                    AiChatMessage(AiChatRole.User, "查模板"),
+                    AiChatMessage(
+                        role = AiChatRole.Assistant,
+                        content = "",
+                        toolCalls = listOf(
+                            AiToolCall(
+                                id = "call_empty_args",
+                                function = AiToolCallFunction("get_lesson_time_templates", ""),
+                            ),
+                        ),
+                    ),
+                    AiChatMessage(AiChatRole.Tool, content = "{}", toolCallId = "call_empty_args"),
+                ),
+            ),
+            options = ResolvedCloudChatOptions(null, null),
+        )
+
+        val sentJson = ApiJson.decodeFromString<JsonObject>(sentBody)
+        val replayedCall = sentJson["messages"]!!.jsonArray[1].jsonObject["tool_calls"]!!.jsonArray[0].jsonObject
+        assertEquals("function", replayedCall["type"]?.jsonPrimitive?.content)
+        assertEquals("get_lesson_time_templates", replayedCall["function"]?.jsonObject?.get("name")?.jsonPrimitive?.content)
+        assertEquals("", replayedCall["function"]?.jsonObject?.get("arguments")?.jsonPrimitive?.content)
     }
 
     @Test
