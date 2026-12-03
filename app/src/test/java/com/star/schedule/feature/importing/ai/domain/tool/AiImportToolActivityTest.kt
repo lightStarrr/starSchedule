@@ -78,7 +78,7 @@ class AiImportToolActivityTest {
             attachmentsById = attachments,
         )
         assertEquals(
-            AiImportToolActivity.ReadingDocument("2026春季课表.md", AiDocumentKind.Markdown),
+            AiImportToolActivity.ReadingDocument("2026春季课表.md", AiDocumentKind.Markdown, "att_1"),
             readDoc,
         )
 
@@ -97,6 +97,7 @@ class AiImportToolActivityTest {
                 attachmentName = "全校课表总览.pdf",
                 sourceKind = AiAttachmentSourceKind.Pdf,
                 documentKind = AiDocumentKind.Pdf,
+                attachmentId = "att_2",
             ),
             inspectPdf,
         )
@@ -105,13 +106,25 @@ class AiImportToolActivityTest {
             toolCall = AiToolCall(
                 id = "c3",
                 function = AiToolCallFunction(
-                    name = AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATES,
+                    name = AiImportToolDefinitions.TOOL_LIST_LESSON_TIME_TEMPLATES,
                     arguments = "{}",
                 ),
             ),
             attachmentsById = attachments,
         )
         assertEquals(AiImportToolActivity.ReadingLessonTimeTemplates, templates)
+
+        val templateDetail = resolveAiImportToolActivity(
+            toolCall = AiToolCall(
+                id = "c3_detail",
+                function = AiToolCallFunction(
+                    name = AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATE,
+                    arguments = """{"template_name":"本校作息"}""",
+                ),
+            ),
+            attachmentsById = attachments,
+        )
+        assertEquals(AiImportToolActivity.ReadingLessonTimeTemplate("本校作息"), templateDetail)
 
         val askUser = resolveAiImportToolActivity(
             toolCall = AiToolCall(

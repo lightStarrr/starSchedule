@@ -14,15 +14,19 @@ sealed interface AiImportToolActivity {
     data class ReadingDocument(
         val attachmentName: String?,
         val documentKind: AiDocumentKind?,
+        val attachmentId: String? = null,
     ) : AiImportToolActivity
 
     data class InspectingVisual(
         val attachmentName: String?,
         val sourceKind: AiAttachmentSourceKind?,
         val documentKind: AiDocumentKind?,
+        val attachmentId: String? = null,
     ) : AiImportToolActivity
 
     data object ReadingLessonTimeTemplates : AiImportToolActivity
+
+    data class ReadingLessonTimeTemplate(val templateName: String?) : AiImportToolActivity
 
     data class AskingUser(val question: String?) : AiImportToolActivity
 
@@ -84,16 +88,23 @@ fun resolveAiImportToolActivity(
         AiImportToolDefinitions.TOOL_READ_DOCUMENT -> AiImportToolActivity.ReadingDocument(
             attachmentName = meta?.displayName,
             documentKind = meta?.documentKind,
+            attachmentId = attachmentId,
         )
 
         AiImportToolDefinitions.TOOL_INSPECT_VISUAL_PAGES -> AiImportToolActivity.InspectingVisual(
             attachmentName = meta?.displayName,
             sourceKind = meta?.sourceKind,
             documentKind = meta?.documentKind,
+            attachmentId = attachmentId,
         )
 
-        AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATES ->
+        AiImportToolDefinitions.TOOL_LIST_LESSON_TIME_TEMPLATES ->
             AiImportToolActivity.ReadingLessonTimeTemplates
+
+        AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATE ->
+            AiImportToolActivity.ReadingLessonTimeTemplate(
+                templateName = args?.trimmedString("template_name"),
+            )
 
         AiImportToolDefinitions.TOOL_ASK_USER ->
             AiImportToolActivity.AskingUser(question = args?.trimmedString("question"))

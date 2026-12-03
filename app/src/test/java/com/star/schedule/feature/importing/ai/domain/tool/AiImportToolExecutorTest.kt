@@ -32,7 +32,7 @@ class AiImportToolExecutorTest {
             includeAskUserTool = true,
             includeSubmitTool = true,
         )
-        assertEquals(5, tools.size)
+        assertEquals(6, tools.size)
 
         val request = AiChatRequest(
             messages = listOf(AiChatMessage(AiChatRole.User, "识别课表")),
@@ -41,8 +41,18 @@ class AiImportToolExecutorTest {
         assertNull(AiChatRequestValidator.validate(request))
 
         val noVisualTools = AiImportToolDefinitions.buildTools(includeVisualTool = false)
-        assertEquals(4, noVisualTools.size)
+        assertEquals(5, noVisualTools.size)
         assertTrue(noVisualTools.none { it.function.name == AiImportToolDefinitions.TOOL_INSPECT_VISUAL_PAGES })
+
+        val submitTool = tools.first { it.function.name == AiImportToolDefinitions.TOOL_SUBMIT_TIMETABLE }
+        val submitProps = submitTool.function.parameters?.get("properties")?.jsonObject
+        assertNotNull(submitProps)
+        assertTrue("show_weekend" !in submitProps!!.keys)
+        val submitRequired = submitTool.function.parameters?.get("required")
+            ?.jsonArray
+            ?.map { it.jsonPrimitive.content }
+            .orEmpty()
+        assertEquals(listOf("lesson_times", "courses"), submitRequired)
     }
 
     @Test
@@ -114,37 +124,83 @@ class AiImportToolExecutorTest {
     }
 
     @Test
-    fun `executes get_lesson_time_templates`() = runTest {
+    fun `executes list_lesson_time_templates and get_lesson_time_template`() = runTest {
+        val detail = AiLessonTimeTemplateDetail(
+            id = 7L,
+            name = "本校常规作息",
+            lessonTimes = listOf(
+                ImportedLessonTime(1, "08:00", "08:45"),
+                ImportedLessonTime(2, "08:55", "09:40"),
+            ),
+        )
         val executor = AiImportToolExecutor(
             toolbox = FakeToolbox(),
-            templateReader = AiLessonTimeTemplateReader {
-                listOf(
+            templateReader = object : AiLessonTimeTemplateReader {
+                override suspend fun listTemplates(): List<AiLessonTimeTemplateSummary> = listOf(
                     AiLessonTimeTemplateSummary(
-                        name = "本校常规作息",
-                        lessonTimes = listOf(
-                            ImportedLessonTime(1, "08:00", "08:45"),
-                            ImportedLessonTime(2, "08:55", "09:40"),
-                        ),
+                        id = detail.id,
+                        name = detail.name,
+                        periodCount = detail.lessonTimes.size,
+                        firstStartTime = "08:00",
+                        lastEndTime = "09:40",
                     ),
                 )
+
+                override suspend fun getTemplate(
+                    templateId: Long?,
+                    templateName: String?,
+                ): AiLessonTimeTemplateDetail? = when {
+                    templateId == detail.id -> detail
+                    templateName == detail.name -> detail
+                    else -> null
+                }
             },
         )
 
-        val outcome = executor.execute(
+        val listOutcome = executor.execute(
             AiToolCall(
-                id = "call_tpl",
+                id = "call_tpl_list",
                 function = AiToolCallFunction(
-                    name = AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATES,
+                    name = AiImportToolDefinitions.TOOL_LIST_LESSON_TIME_TEMPLATES,
                     arguments = "{}",
                 ),
             ),
         )
-
-        val json = ApiJson.decodeFromString<JsonObject>(outcome.toolMessage.content)
-        assertEquals(true, json["ok"]?.jsonPrimitive?.boolean)
-        val templates = json["templates"]!!.jsonArray
+        val listJson = ApiJson.decodeFromString<JsonObject>(listOutcome.toolMessage.content)
+        assertEquals(true, listJson["ok"]?.jsonPrimitive?.boolean)
+        val templates = listJson["templates"]!!.jsonArray
+        assertEquals(7, templates[0].jsonObject["template_id"]?.jsonPrimitive?.int)
         assertEquals("本校常规作息", templates[0].jsonObject["name"]?.jsonPrimitive?.content)
-        assertEquals(2, templates[0].jsonObject["lesson_times"]!!.jsonArray.size)
+        assertEquals(2, templates[0].jsonObject["period_count"]?.jsonPrimitive?.int)
+        assertEquals("08:00-09:40", templates[0].jsonObject["time_span"]?.jsonPrimitive?.content)
+
+        val missingArgOutcome = executor.execute(
+            AiToolCall(
+                id = "call_tpl_bad",
+                function = AiToolCallFunction(
+                    name = AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATE,
+                    arguments = "{}",
+                ),
+            ),
+        )
+        assertEquals(
+            false,
+            ApiJson.decodeFromString<JsonObject>(missingArgOutcome.toolMessage.content)["ok"]?.jsonPrimitive?.boolean,
+        )
+
+        val detailOutcome = executor.execute(
+            AiToolCall(
+                id = "call_tpl_get",
+                function = AiToolCallFunction(
+                    name = AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATE,
+                    arguments = """{"template_id":7}""",
+                ),
+            ),
+        )
+        val detailJson = ApiJson.decodeFromString<JsonObject>(detailOutcome.toolMessage.content)
+        assertEquals(true, detailJson["ok"]?.jsonPrimitive?.boolean)
+        assertEquals("本校常规作息", detailJson["name"]?.jsonPrimitive?.content)
+        assertEquals(2, detailJson["lesson_times"]!!.jsonArray.size)
     }
 
     @Test
@@ -175,7 +231,7 @@ class AiImportToolExecutorTest {
                 id = "call_ask_ok",
                 function = AiToolCallFunction(
                     name = AiImportToolDefinitions.TOOL_ASK_USER,
-                    arguments = """{"question":"要导入哪个学期的课表？","options":["2026春","2026秋","2026春"],"allow_multiple":false,"context":"文件包含两张表"}""",
+                    arguments = """{"question":"要导入哪个学期的课表？","options":["2026春","2026秋","2026春"],"allow_multiple":false}""",
                 ),
             ),
         )
@@ -184,7 +240,6 @@ class AiImportToolExecutorTest {
                 question = "要导入哪个学期的课表？",
                 options = listOf("2026春", "2026秋"),
                 allowMultiple = false,
-                context = "文件包含两张表",
             ),
             capturedRequest,
         )
@@ -255,7 +310,6 @@ class AiImportToolExecutorTest {
         assertNotNull(recognized)
         recognized!!
         assertEquals("2026春课表", recognized.plan.timetableName)
-        assertEquals(true, recognized.plan.showWeekend)
         assertEquals("2026-03-02", recognized.plan.startDate)
         assertEquals(listOf(1, 2), recognized.plan.lessonTimes.map { it.period })
         assertEquals("08:00", recognized.plan.lessonTimes[0].startTime)
@@ -263,6 +317,91 @@ class AiImportToolExecutorTest {
         assertEquals(listOf(1, 2), course.periods)
         assertEquals(listOf(1, 2, 3, 4), course.weeks)
         assertEquals(listOf("第10周是否停课请确认"), recognized.warnings)
+    }
+
+    @Test
+    fun `submit_timetable requires complete contiguous increasing lesson_times covering courses`() = runTest {
+        val executor = AiImportToolExecutor(toolbox = FakeToolbox())
+
+        suspend fun submitAndExpectError(args: String, expectedKeyword: String) {
+            val outcome = executor.execute(
+                AiToolCall(
+                    id = "call_sub_err",
+                    function = AiToolCallFunction(
+                        name = AiImportToolDefinitions.TOOL_SUBMIT_TIMETABLE,
+                        arguments = args.trimIndent(),
+                    ),
+                ),
+            )
+            assertNull(outcome.submittedTimetable)
+            val json = ApiJson.decodeFromString<JsonObject>(outcome.toolMessage.content)
+            assertEquals(false, json["ok"]?.jsonPrimitive?.boolean)
+            val errors = json["errors"]!!.jsonArray.map { it.jsonPrimitive.content }
+            assertTrue(
+                "Expected error containing '$expectedKeyword', got: $errors",
+                errors.any { it.contains(expectedKeyword) },
+            )
+        }
+
+        // 1. 省略 lesson_times
+        submitAndExpectError(
+            """
+            {
+              "timetable_name": "测试课表",
+              "courses": [
+                {"name": "高等数学", "day_of_week": 1, "periods": [1, 2], "weeks": [1]}
+              ]
+            }
+            """,
+            expectedKeyword = "ask_user",
+        )
+
+        // 2. 传入空数组
+        submitAndExpectError(
+            """
+            {
+              "timetable_name": "测试课表",
+              "lesson_times": [],
+              "courses": [
+                {"name": "高等数学", "day_of_week": 1, "periods": [1, 2], "weeks": [1]}
+              ]
+            }
+            """,
+            expectedKeyword = "lesson_times 不能为空",
+        )
+
+        // 3. 缺第 3 节（课程用到第 5-6 节）
+        submitAndExpectError(
+            """
+            {
+              "lesson_times": [
+                {"period": 1, "start_time": "08:00", "end_time": "08:45"},
+                {"period": 2, "start_time": "08:55", "end_time": "09:40"},
+                {"period": 4, "start_time": "10:55", "end_time": "11:40"}
+              ],
+              "courses": [
+                {"name": "数据结构", "day_of_week": 5, "periods": [5, 6], "weeks": [1]}
+              ]
+            }
+            """,
+            expectedKeyword = "3、5、6",
+        )
+
+        // 4. 节次时间倒序（第 2 节开始时间早于第 1 节）
+        submitAndExpectError(
+            """
+            {
+              "lesson_times": [
+                {"period": 1, "start_time": "09:00", "end_time": "09:45"},
+                {"period": 2, "start_time": "08:00", "end_time": "08:45"}
+              ],
+              "courses": [
+                {"name": "高等数学", "day_of_week": 1, "periods": [1, 2], "weeks": [1]}
+              ]
+            }
+            """,
+            expectedKeyword = "开始时间必须晚于第 1 节",
+        )
     }
 
     private class FakeToolbox : AiAttachmentToolbox {

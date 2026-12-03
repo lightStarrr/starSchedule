@@ -60,7 +60,10 @@ class AiImportAgentUseCase(
         includeAskUserTool: Boolean = userQuestionPrompter != null,
         includeSubmitTool: Boolean = false,
         maxRounds: Int = DEFAULT_MAX_ROUNDS,
+        roundLimitExtensionStep: Int = DEFAULT_ROUND_EXTENSION_STEP,
+        onRoundLimitReached: (suspend (completedRounds: Int, extensionStep: Int) -> Boolean)? = null,
         maxImagesPerRequest: Int = AiChatRequestValidator.DEFAULT_MAX_IMAGES,
+        onAssistantSpeech: (String) -> Unit = {},
         onToolActivity: (AiImportToolActivity) -> Unit = {},
         log: (isError: Boolean, message: String) -> Unit = { _, _ -> },
     ): AiImportRunResult {
@@ -127,7 +130,27 @@ class AiImportAgentUseCase(
             userQuestionPrompter = userQuestionPrompter,
         )
 
-        for (round in 1..maxRounds) {
+        var round = 0
+        var roundLimit = maxRounds.coerceAtLeast(1)
+        val extensionStep = roundLimitExtensionStep.coerceAtLeast(1)
+        while (true) {
+            if (round >= roundLimit) {
+                val shouldContinue = if (onRoundLimitReached != null) {
+                    log(false, "[ROUND_LIMIT] 已达当前轮次上限（$roundLimit），等待用户确认是否增加 $extensionStep 轮")
+                    onRoundLimitReached(round, extensionStep)
+                } else {
+                    false
+                }
+                if (shouldContinue) {
+                    roundLimit += extensionStep
+                    log(false, "[ROUND_LIMIT] 用户选择继续，轮次上限提升至 $roundLimit")
+                } else {
+                    val maxRoundError = AiChatError.InvalidRequest("已达到最大工具调用轮次（$roundLimit），请重试")
+                    log(true, "[ERROR] ${maxRoundError.message}")
+                    return AiImportRunResult.Failed(maxRoundError)
+                }
+            }
+            round++
             val request = AiChatRequest(
                 messages = history.toList(),
                 tools = tools,
@@ -207,6 +230,12 @@ class AiImportAgentUseCase(
                 toolCalls = toolCalls,
             )
 
+            val spokenText = sanitizeAssistantSpeech(replyText)
+            val hasAskUser = toolCalls.any { it.function.name == AiImportToolDefinitions.TOOL_ASK_USER }
+            if (spokenText != null && !hasAskUser) {
+                onAssistantSpeech(spokenText)
+            }
+
             if (toolCalls.isEmpty()) {
                 return AiImportRunResult.Replied(
                     reply = replyText,
@@ -239,7 +268,7 @@ class AiImportAgentUseCase(
                 log(
                     false,
                     "[SUBMITTED][round=$round] name=${plan.timetableName ?: "(未命名)"}, " +
-                        "startDate=${plan.startDate ?: "none"}, showWeekend=${plan.showWeekend}, " +
+                        "startDate=${plan.startDate ?: "none"}, " +
                         "lessonTimes=${plan.lessonTimes.size}, courses=${plan.courses.size}, " +
                         "warnings=${recognized.warnings.joinToString("; ").ifEmpty { "none" }}",
                 )
@@ -278,10 +307,6 @@ class AiImportAgentUseCase(
                 )
             }
         }
-
-        val maxRoundError = AiChatError.InvalidRequest("已达到最大工具调用轮次（$maxRounds），请重试")
-        log(true, "[ERROR] ${maxRoundError.message}")
-        return AiImportRunResult.Failed(maxRoundError)
     }
 
     private suspend fun collectInitialPhotoImages(
@@ -355,7 +380,38 @@ class AiImportAgentUseCase(
     }
 
     companion object {
-        private const val DEFAULT_MAX_ROUNDS = 8
+        internal const val DEFAULT_MAX_ROUNDS = 24
+        internal const val DEFAULT_ROUND_EXTENSION_STEP = 24
+        private val MARKDOWN_LINK_REGEX = Regex("""\[([^\]]+)]\([^)]+\)""")
+        private val LINE_PREFIX_REGEX = Regex("""^\s*(?:#{1,6}\s+|[-*+•]\s+|\d+\.\s+|>\s*)+""")
+        private val INLINE_MARKDOWN_REGEX = Regex("""\*{1,3}|_{1,3}|~~|`+""")
+        private val WHITESPACE_COLLAPSE_REGEX = Regex("""\s+""")
+        private val CJK_PUNCTUATION_SPACE_REGEX = Regex("""([，。！？；：、])\s+""")
+
+        /**
+         * 剥离 AI 回复中残留的 Markdown 标记与多余换行，返回适合底部轻语区展示的单行纯文本。
+         */
+        internal fun sanitizeAssistantSpeech(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val cleanedLines = trimmed.lineSequence()
+                .map { it.trim() }
+                .filterNot { it.startsWith("```") }
+                .map { line ->
+                    line.replace(MARKDOWN_LINK_REGEX, "$1")
+                        .replace(LINE_PREFIX_REGEX, "")
+                        .replace(INLINE_MARKDOWN_REGEX, "")
+                        .trim()
+                }
+                .filter { it.isNotEmpty() }
+                .toList()
+            if (cleanedLines.isEmpty()) return null
+            return cleanedLines.joinToString(" ")
+                .replace(WHITESPACE_COLLAPSE_REGEX, " ")
+                .replace(CJK_PUNCTUATION_SPACE_REGEX, "$1")
+                .trim()
+                .takeIf { it.isNotEmpty() }
+        }
 
         /**
          * 折叠历史消息中最旧的图片，保证加上新一轮 [incomingImageCount] 张后总图片数不超过 [maxImagesPerRequest]。

@@ -15,7 +15,8 @@ import kotlinx.serialization.json.putJsonObject
 object AiImportToolDefinitions {
     const val TOOL_READ_DOCUMENT = "read_document"
     const val TOOL_INSPECT_VISUAL_PAGES = "inspect_visual_pages"
-    const val TOOL_GET_LESSON_TIME_TEMPLATES = "get_lesson_time_templates"
+    const val TOOL_LIST_LESSON_TIME_TEMPLATES = "list_lesson_time_templates"
+    const val TOOL_GET_LESSON_TIME_TEMPLATE = "get_lesson_time_template"
     const val TOOL_ASK_USER = "ask_user"
     const val TOOL_SUBMIT_TIMETABLE = "submit_timetable"
 
@@ -30,7 +31,8 @@ object AiImportToolDefinitions {
             add(inspectVisualPagesTool())
         }
         if (includeTemplateTool) {
-            add(getLessonTimeTemplatesTool())
+            add(listLessonTimeTemplatesTool())
+            add(getLessonTimeTemplateTool())
         }
         if (includeAskUserTool) {
             add(askUserTool())
@@ -107,13 +109,33 @@ object AiImportToolDefinitions {
         ),
     )
 
-    private fun getLessonTimeTemplatesTool() = AiTool(
+    private fun listLessonTimeTemplatesTool() = AiTool(
         function = AiToolFunction(
-            name = TOOL_GET_LESSON_TIME_TEMPLATES,
-            description = "查询用户本机已保存的节次作息时间模板，便于在附件未注明具体上下课时间或用户要求沿用平时作息时参考。",
+            name = TOOL_LIST_LESSON_TIME_TEMPLATES,
+            description = "获取用户本机已保存的节次时间模板列表（仅包含模板 ID、名称、节数与时间范围）。当附件未提供上下课时间时可用它先了解有哪些模板，再向用户询问是否使用及使用哪一个。",
             parameters = buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {}
+            },
+        ),
+    )
+
+    private fun getLessonTimeTemplateTool() = AiTool(
+        function = AiToolFunction(
+            name = TOOL_GET_LESSON_TIME_TEMPLATE,
+            description = "获取指定节次时间模板的完整每节课上下课时间明细。请先通过 ask_user 确认用户同意使用并选定某个模板后再调用。",
+            parameters = buildJsonObject {
+                put("type", "object")
+                putJsonObject("properties") {
+                    putJsonObject("template_id") {
+                        put("type", "integer")
+                        put("description", "可选，从 list_lesson_time_templates 获取的模板 ID")
+                    }
+                    putJsonObject("template_name") {
+                        put("type", "string")
+                        put("description", "可选，模板名称，当未传 template_id 时用于匹配")
+                    }
+                }
             },
         ),
     )
@@ -138,10 +160,6 @@ object AiImportToolDefinitions {
                         put("type", "boolean")
                         put("description", "可选，是否允许用户多选，默认 false")
                     }
-                    putJsonObject("context") {
-                        put("type", "string")
-                        put("description", "可选，简要说明材料中缺失或存在歧义的背景")
-                    }
                 }
                 put("required", JsonArray(listOf(JsonPrimitive("question"))))
             },
@@ -163,13 +181,9 @@ object AiImportToolDefinitions {
                         put("type", "string")
                         put("description", "可选，学期第一周周一日期，格式 yyyy-MM-dd")
                     }
-                    putJsonObject("show_weekend") {
-                        put("type", "boolean")
-                        put("description", "可选，是否显示周末")
-                    }
                     putJsonObject("lesson_times") {
                         put("type", "array")
-                        put("description", "可选，提取到的每节课上下课时间表")
+                        put("description", "必填，完整的每节课上下课时间表，需按节次顺序连续覆盖从第 1 节到课程最高节次的全部节次")
                         putJsonObject("items") {
                             put("type", "object")
                             putJsonObject("properties") {
@@ -239,7 +253,7 @@ object AiImportToolDefinitions {
                         putJsonObject("items") { put("type", "string") }
                     }
                 }
-                put("required", JsonArray(listOf(JsonPrimitive("courses"))))
+                put("required", JsonArray(listOf("lesson_times", "courses").map(::JsonPrimitive)))
             },
         ),
     )

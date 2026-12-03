@@ -122,7 +122,7 @@ class AiImportAgentUseCaseTest {
         assertEquals(2, replied.rounds)
         assertEquals("文件里只有周三第1-2节的高等数学。", replied.reply)
         assertEquals(
-            listOf(AiImportToolActivity.ReadingDocument("schedule.xlsx", AiDocumentKind.Excel)),
+            listOf(AiImportToolActivity.ReadingDocument("schedule.xlsx", AiDocumentKind.Excel, "att_1")),
             activities,
         )
 
@@ -234,6 +234,7 @@ class AiImportAgentUseCaseTest {
                     attachmentName = "schedule.pdf",
                     sourceKind = AiAttachmentSourceKind.Pdf,
                     documentKind = AiDocumentKind.Pdf,
+                    attachmentId = "att_5",
                 ),
             ),
             visualActivities,
@@ -390,6 +391,204 @@ class AiImportAgentUseCaseTest {
         assertEquals(2, result.rounds)
         assertEquals("已收到周次 1-16周。", result.reply)
         assertTrue(capturedRequests[1].messages.last().content.contains("1-16周"))
+    }
+
+    @Test
+    fun `sanitizes markdown and emits assistant speech except on ask_user rounds`() = runTest {
+        assertNull(AiImportAgentUseCase.sanitizeAssistantSpeech("   "))
+        assertEquals(
+            "正在核对 课表详情，请稍候。",
+            AiImportAgentUseCase.sanitizeAssistantSpeech(
+                """
+                ### 正在核对
+                - **课表详情**，
+                请稍候。
+                """.trimIndent(),
+            ),
+        )
+
+        val prompt = AiImportSystemPrompt.build(today = LocalDate.of(2026, 3, 2))
+        assertTrue(prompt.contains("Markdown"))
+        assertTrue(prompt.contains("大段文本"))
+        assertTrue(prompt.contains("list_lesson_time_templates"))
+        assertTrue(prompt.contains("get_lesson_time_template"))
+        assertTrue(prompt.contains("即使之前已经问过其他问题也不要跳过这一步"))
+        assertTrue(prompt.contains("询问用户是否使用节次时间模板以及用哪一个"))
+        assertTrue(prompt.contains("严禁省略 `lesson_times` 或自行编造时间"))
+        assertTrue(prompt.contains("必填非空数组"))
+        assertTrue(prompt.contains("早上第一节课"))
+        assertTrue(prompt.contains("每节课上多久"))
+        assertTrue(prompt.contains("课间休息多久"))
+        assertTrue(prompt.contains("午休"))
+        assertTrue(AiImportAgentUseCase.DEFAULT_MAX_ROUNDS >= 20)
+
+        var round = 0
+        val client = FakeChatClient {
+            round++
+            when (round) {
+                1 -> listOf(
+                    AiChatStreamEvent.ContentDelta("先**读一下**文件。"),
+                    AiChatStreamEvent.Completed(
+                        finishReason = "tool_calls",
+                        toolCalls = listOf(
+                            AiToolCall(
+                                id = "c_tpl",
+                                function = AiToolCallFunction(
+                                    name = AiImportToolDefinitions.TOOL_LIST_LESSON_TIME_TEMPLATES,
+                                    arguments = "{}",
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+
+                2 -> listOf(
+                    AiChatStreamEvent.ContentDelta("需要你确认以下问题："),
+                    AiChatStreamEvent.Completed(
+                        finishReason = "tool_calls",
+                        toolCalls = listOf(
+                            AiToolCall(
+                                id = "c_ask",
+                                function = AiToolCallFunction(
+                                    name = AiImportToolDefinitions.TOOL_ASK_USER,
+                                    arguments = """{"question":"周次按 1-16 周吗？"}""",
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+
+                else -> listOf(
+                    AiChatStreamEvent.ContentDelta("- 已**全部整理完成**"),
+                    AiChatStreamEvent.Completed(finishReason = "stop"),
+                )
+            }
+        }
+
+        val speeches = ArrayList<String>()
+        val useCase = AiImportAgentUseCase(client)
+        val result = useCase.run(
+            userInput = "导课表",
+            toolbox = object : AiAttachmentToolbox {
+                override suspend fun listAttachments(): List<AiAttachmentMeta> = emptyList()
+                override suspend fun readDocument(
+                    attachmentId: String,
+                    sheetName: String?,
+                    offsetChars: Int,
+                    maxChars: Int,
+                ): AiReadDocumentResult = AiReadDocumentResult.Error("empty")
+
+                override suspend fun renderVisualPages(
+                    attachmentId: String,
+                    pages: List<Int>?,
+                    cropBox: AiNormalizedCropBox?,
+                ): AiRenderVisualResult = AiRenderVisualResult.Error("empty")
+            },
+            userQuestionPrompter = AiUserQuestionPrompter { "是的" },
+            includeAskUserTool = true,
+            onAssistantSpeech = { speeches += it },
+        )
+
+        assertTrue(result is AiImportRunResult.Replied)
+        assertEquals(
+            listOf("先读一下文件。", "已全部整理完成"),
+            speeches,
+        )
+    }
+
+    @Test
+    fun `asks user when round limit reached and extends rounds by step on continue or stops on decline`() = runTest {
+        assertEquals(24, AiImportAgentUseCase.DEFAULT_ROUND_EXTENSION_STEP)
+
+        val emptyToolbox = object : AiAttachmentToolbox {
+            override suspend fun listAttachments(): List<AiAttachmentMeta> = emptyList()
+            override suspend fun readDocument(
+                attachmentId: String,
+                sheetName: String?,
+                offsetChars: Int,
+                maxChars: Int,
+            ): AiReadDocumentResult = AiReadDocumentResult.Error("empty")
+
+            override suspend fun renderVisualPages(
+                attachmentId: String,
+                pages: List<Int>?,
+                cropBox: AiNormalizedCropBox?,
+            ): AiRenderVisualResult = AiRenderVisualResult.Error("empty")
+        }
+
+        // 1. 用户同意继续：初始上限 2 轮，第 2 轮结束后询问并 +2 轮，第 3 轮完成回复
+        var continueCallCount = 0
+        val limitPrompts = mutableListOf<Pair<Int, Int>>()
+        val continueClient = FakeChatClient {
+            continueCallCount++
+            if (continueCallCount <= 2) {
+                listOf(
+                    AiChatStreamEvent.Completed(
+                        finishReason = "tool_calls",
+                        toolCalls = listOf(
+                            AiToolCall(
+                                id = "call_$continueCallCount",
+                                function = AiToolCallFunction(
+                                    name = AiImportToolDefinitions.TOOL_READ_DOCUMENT,
+                                    arguments = """{"attachment_id":"att_1"}""",
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+            } else {
+                listOf(
+                    AiChatStreamEvent.ContentDelta("第3轮完成。"),
+                    AiChatStreamEvent.Completed(finishReason = "stop"),
+                )
+            }
+        }
+        val continueResult = AiImportAgentUseCase(continueClient).run(
+            userInput = "导课表",
+            toolbox = emptyToolbox,
+            maxRounds = 2,
+            roundLimitExtensionStep = 2,
+            onRoundLimitReached = { completed, step ->
+                limitPrompts += completed to step
+                true
+            },
+        )
+        assertTrue(continueResult is AiImportRunResult.Replied)
+        assertEquals(3, (continueResult as AiImportRunResult.Replied).rounds)
+        assertEquals(listOf(2 to 2), limitPrompts)
+
+        // 2. 用户拒绝继续：到达上限后立即返回 Failed
+        var declineCallCount = 0
+        val declineClient = FakeChatClient {
+            declineCallCount++
+            listOf(
+                AiChatStreamEvent.Completed(
+                    finishReason = "tool_calls",
+                    toolCalls = listOf(
+                        AiToolCall(
+                            id = "call_d_$declineCallCount",
+                            function = AiToolCallFunction(
+                                name = AiImportToolDefinitions.TOOL_READ_DOCUMENT,
+                                arguments = """{"attachment_id":"att_1"}""",
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val declineResult = AiImportAgentUseCase(declineClient).run(
+            userInput = "导课表",
+            toolbox = emptyToolbox,
+            maxRounds = 2,
+            roundLimitExtensionStep = 24,
+            onRoundLimitReached = { completed, step ->
+                assertEquals(2, completed)
+                assertEquals(24, step)
+                false
+            },
+        )
+        assertTrue(declineResult is AiImportRunResult.Failed)
+        assertEquals(2, declineCallCount)
     }
 
     private class FakeChatClient(

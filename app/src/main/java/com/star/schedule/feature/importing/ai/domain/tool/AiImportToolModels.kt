@@ -88,6 +88,15 @@ sealed interface AiRenderVisualResult {
 }
 
 data class AiLessonTimeTemplateSummary(
+    val id: Long,
+    val name: String,
+    val periodCount: Int,
+    val firstStartTime: String? = null,
+    val lastEndTime: String? = null,
+)
+
+data class AiLessonTimeTemplateDetail(
+    val id: Long,
     val name: String,
     val lessonTimes: List<ImportedLessonTime>,
 )
@@ -125,13 +134,17 @@ data class AiAskUserRequest(
     val question: String,
     val options: List<String> = emptyList(),
     val allowMultiple: Boolean = false,
-    val context: String? = null,
 )
 
 fun interface AiUserQuestionPrompter {
     suspend fun ask(request: AiAskUserRequest): String
 }
 
-fun interface AiLessonTimeTemplateReader {
+interface AiLessonTimeTemplateReader {
     suspend fun listTemplates(): List<AiLessonTimeTemplateSummary>
+
+    suspend fun getTemplate(
+        templateId: Long? = null,
+        templateName: String? = null,
+    ): AiLessonTimeTemplateDetail?
 }

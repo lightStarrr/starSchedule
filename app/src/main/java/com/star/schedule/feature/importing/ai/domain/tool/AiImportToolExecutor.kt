@@ -19,6 +19,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 data class AiToolExecutionOutcome(
@@ -43,7 +44,8 @@ class AiImportToolExecutor(
         return when (toolCall.function.name) {
             AiImportToolDefinitions.TOOL_READ_DOCUMENT -> executeReadDocument(toolCall.id, args)
             AiImportToolDefinitions.TOOL_INSPECT_VISUAL_PAGES -> executeInspectVisual(toolCall.id, args)
-            AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATES -> executeGetTemplates(toolCall.id)
+            AiImportToolDefinitions.TOOL_LIST_LESSON_TIME_TEMPLATES -> executeListTemplates(toolCall.id)
+            AiImportToolDefinitions.TOOL_GET_LESSON_TIME_TEMPLATE -> executeGetTemplate(toolCall.id, args)
             AiImportToolDefinitions.TOOL_ASK_USER -> executeAskUser(toolCall.id, args)
             AiImportToolDefinitions.TOOL_SUBMIT_TIMETABLE -> executeSubmitTimetable(toolCall.id, args)
             else -> errorOutcome(toolCall.id, "未知工具: ${toolCall.function.name}")
@@ -141,7 +143,7 @@ class AiImportToolExecutor(
         }
     }
 
-    private suspend fun executeGetTemplates(toolCallId: String): AiToolExecutionOutcome {
+    private suspend fun executeListTemplates(toolCallId: String): AiToolExecutionOutcome {
         val templates = templateReader?.listTemplates().orEmpty()
         val payload = buildJsonObject {
             put("ok", true)
@@ -151,21 +153,48 @@ class AiImportToolExecutor(
                     for (template in templates) {
                         add(
                             buildJsonObject {
+                                put("template_id", template.id)
                                 put("name", template.name)
-                                put(
-                                    "lesson_times",
-                                    buildJsonArray {
-                                        for (item in template.lessonTimes) {
-                                            add(
-                                                buildJsonObject {
-                                                    put("period", item.period)
-                                                    put("start_time", item.startTime)
-                                                    put("end_time", item.endTime)
-                                                },
-                                            )
-                                        }
-                                    },
-                                )
+                                put("period_count", template.periodCount)
+                                if (template.firstStartTime != null && template.lastEndTime != null) {
+                                    put("time_span", "${template.firstStartTime}-${template.lastEndTime}")
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        return toolOutcome(toolCallId, payload)
+    }
+
+    private suspend fun executeGetTemplate(
+        toolCallId: String,
+        args: JsonObject,
+    ): AiToolExecutionOutcome {
+        val templateId = args.long("template_id")
+        val templateName = args.string("template_name")?.trim()?.takeIf { it.isNotEmpty() }
+        if (templateId == null && templateName == null) {
+            return errorOutcome(toolCallId, "请至少提供 template_id 或 template_name")
+        }
+        val reader = templateReader
+            ?: return errorOutcome(toolCallId, "当前会话未配置作息时间模板读取能力")
+        val detail = reader.getTemplate(templateId = templateId, templateName = templateName)
+            ?: return errorOutcome(toolCallId, "未找到对应的作息时间模板")
+
+        val payload = buildJsonObject {
+            put("ok", true)
+            put("template_id", detail.id)
+            put("name", detail.name)
+            put(
+                "lesson_times",
+                buildJsonArray {
+                    for (item in detail.lessonTimes) {
+                        add(
+                            buildJsonObject {
+                                put("period", item.period)
+                                put("start_time", item.startTime)
+                                put("end_time", item.endTime)
                             },
                         )
                     }
@@ -190,14 +219,12 @@ class AiImportToolExecutor(
             ?.take(MAX_ASK_USER_OPTIONS)
             .orEmpty()
         val allowMultiple = (args["allow_multiple"] as? JsonPrimitive)?.booleanOrNull ?: false
-        val context = args.string("context")?.trim()?.takeIf { it.isNotEmpty() }
 
         val answer = prompter.ask(
             AiAskUserRequest(
                 question = question,
                 options = options,
                 allowMultiple = allowMultiple,
-                context = context,
             ),
         )
         val payload = buildJsonObject {
@@ -219,10 +246,10 @@ class AiImportToolExecutor(
                 errors += "start_date「$raw」格式无效，必须为合法的 yyyy-MM-dd 日期"
             }
         }
-        val explicitShowWeekend = (args["show_weekend"] as? JsonPrimitive)?.booleanOrNull
 
         val lessonTimes = parseAndValidateLessonTimes(args["lesson_times"], errors)
         val courses = parseAndValidateCourses(args["courses"], errors)
+        validateLessonTimesCoverage(lessonTimes, courses, errors)
         val warnings = (args["warnings"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }
             .orEmpty()
@@ -235,10 +262,8 @@ class AiImportToolExecutor(
             return toolOutcome(toolCallId, errPayload)
         }
 
-        val showWeekend = explicitShowWeekend ?: courses.any { it.dayOfWeek >= 6 }
         val plan = ImportedTimetablePlan(
             timetableName = timetableName,
-            showWeekend = showWeekend,
             startDate = startDate,
             lessonTimes = lessonTimes,
             courses = courses,
@@ -266,9 +291,12 @@ class AiImportToolExecutor(
         element: kotlinx.serialization.json.JsonElement?,
         errors: MutableList<String>,
     ): List<ImportedLessonTime> {
-        if (element == null) return emptyList()
         val array = element as? JsonArray ?: run {
-            errors += "lesson_times 必须是数组"
+            errors += "lesson_times 为必填项，必须是非空数组；若材料未提供上下课时间且未使用模板，请先通过 ask_user 让用户告知各节次时间"
+            return emptyList()
+        }
+        if (array.isEmpty()) {
+            errors += "lesson_times 不能为空，必须提供各节次上下课时间；请先通过 ask_user 让用户告知时间或选择模板"
             return emptyList()
         }
 
@@ -314,7 +342,35 @@ class AiImportToolExecutor(
                 endTime = LessonTimeRules.formatMinutes(endMin),
             )
         }
-        return result.sortedBy { it.period }
+        val sorted = result.sortedBy { it.period }
+        sorted.zipWithNext().forEach { (prev, curr) ->
+            val prevStart = LessonTimeRules.parseMinutes(prev.startTime) ?: return@forEach
+            val currStart = LessonTimeRules.parseMinutes(curr.startTime) ?: return@forEach
+            if (prevStart >= currStart) {
+                errors += "lesson_times 中第 ${curr.period} 节的开始时间必须晚于第 ${prev.period} 节，请按时间先后顺序编号"
+            }
+        }
+        return sorted
+    }
+
+    private fun validateLessonTimesCoverage(
+        lessonTimes: List<ImportedLessonTime>,
+        courses: List<ImportedCourse>,
+        errors: MutableList<String>,
+    ) {
+        if (lessonTimes.isEmpty()) return
+        val maxCoursePeriod = courses.flatMap { it.periods }.maxOrNull() ?: 0
+        val maxRequiredPeriod = maxOf(maxCoursePeriod, lessonTimes.maxOf { it.period })
+        val providedPeriods = lessonTimes.map { it.period }.toSet()
+        val missingPeriods = (1..maxRequiredPeriod).filter { it !in providedPeriods }
+        if (missingPeriods.isEmpty()) return
+
+        if (maxCoursePeriod > 0 && missingPeriods.any { it <= maxCoursePeriod }) {
+            errors += "lesson_times 缺少第 ${missingPeriods.joinToString("、")} 节的时间" +
+                "（需连续提供第 1 至第 $maxRequiredPeriod 节；课程最高用到第 $maxCoursePeriod 节，缺失请通过 ask_user 向用户确认）"
+        } else {
+            errors += "lesson_times 节次编号不连续，缺少第 ${missingPeriods.joinToString("、")} 节（需从第 1 节连续编号）"
+        }
     }
 
     private fun parseAndValidateCourses(
@@ -405,6 +461,9 @@ class AiImportToolExecutor(
 
     private fun JsonObject.int(key: String): Int? =
         (this[key] as? JsonPrimitive)?.intOrNull
+
+    private fun JsonObject.long(key: String): Long? =
+        (this[key] as? JsonPrimitive)?.longOrNull
 
     private fun errorOutcome(toolCallId: String, message: String): AiToolExecutionOutcome =
         toolOutcome(
