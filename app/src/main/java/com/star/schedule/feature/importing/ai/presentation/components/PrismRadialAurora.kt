@@ -340,7 +340,7 @@ private const val TIME_BASE_OFFSET_SEC = 12f
 private const val STATIC_SNAPSHOT_TIME_SEC = 2.4f
 private const val MAX_FRAME_DT_SEC = 0.08f
 
-private val PRISM_RADIAL_AGSL = """
+internal val PRISM_RADIAL_AGSL = """
 uniform float2 uRes;
 uniform float2 uCenter;
 uniform float uDpr;
@@ -354,19 +354,38 @@ uniform float uPrism;
 uniform float uSurge;
 uniform float uStretch;
 
+// 避免对负数直接调用 fract()/x-floor(x)（部分移动 GPU 会按 abs(x)-floor(abs(x)) 处理），统一映射到正域后再取小数。
+float posFract(float x) {
+    float s = max(x - 16.0 * floor(x * 0.0625), 0.0);
+    return s - floor(s);
+}
+
+float2 posFract2(float2 x) {
+    float2 s = max(x - 16.0 * floor(x * 0.0625), float2(0.0));
+    return s - floor(s);
+}
+
+float2 wrapPos256(float2 p) {
+    return max(p - 256.0 * floor(p * 0.00390625), float2(0.0));
+}
+
 float hash21(float2 p) {
-    p = fract(p * float2(123.34, 456.21));
+    p = wrapPos256(p);
+    p = p * float2(123.34, 456.21);
+    p = p - floor(p);
     p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+    float prod = p.x * p.y;
+    return prod - floor(prod);
 }
 
 float ign(float2 p) {
-    return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));
+    return posFract(52.9829189 * posFract(dot(p, float2(0.06711056, 0.00583715))));
 }
 
 float valueNoise(float2 p) {
-    float2 i = floor(p);
-    float2 f = fract(p);
+    float2 pPos = wrapPos256(p);
+    float2 i = floor(pPos);
+    float2 f = pPos - i;
     float2 u = f * f * (3.0 - 2.0 * f);
     return mix(
         mix(hash21(i), hash21(i + float2(1.0, 0.0)), u.x),
@@ -382,7 +401,7 @@ float fbm2(float2 p) {
 float halftoneIsotropic(float2 dpPx, float dpr, float t, float dotMsk) {
     float cell = 5.5;
     float2 g = dpPx + float2(t * 1.4, -t * 1.8);
-    float2 cellUv = fract(g / cell) - 0.5;
+    float2 cellUv = posFract2(g / cell) - 0.5;
     float dist = length(cellUv);
     float aa = clamp(1.15 / (cell * dpr), 0.04, 0.18);
     float dotR = 0.065 + 0.145 * dotMsk;
@@ -390,7 +409,7 @@ float halftoneIsotropic(float2 dpPx, float dpr, float t, float dotMsk) {
 }
 
 float sf(float t) {
-    return smoothstep(0.0, 1.0, fract(t));
+    return smoothstep(0.0, 1.0, posFract(t));
 }
 
 float3 lmix(float3 a, float3 b, float f) {
@@ -398,7 +417,7 @@ float3 lmix(float3 a, float3 b, float f) {
 }
 
 float3 blueLoop(float x) {
-    float t = fract(x) * 4.0;
+    float t = posFract(x) * 4.0;
     float f = sf(t);
     float3 deepBlue = float3(0.059, 0.090, 0.227);
     float3 zenithBlue = float3(0.192, 0.525, 1.000);
@@ -413,7 +432,7 @@ float3 blueLoop(float x) {
 }
 
 float3 prismLoop(float x) {
-    float t = fract(x) * 7.0;
+    float t = posFract(x) * 7.0;
     float f = sf(t);
     float3 cobalt = float3(0.259, 0.522, 0.957);
     float3 iris = float3(0.608, 0.447, 0.796);
@@ -430,7 +449,7 @@ float3 prismLoop(float x) {
 }
 
 float3 daylightInkLoop(float x) {
-    float t = fract(x) * 5.0;
+    float t = posFract(x) * 5.0;
     float f = sf(t);
     float3 dayCobalt = float3(0.16, 0.45, 0.96);
     float3 dayIris = float3(0.54, 0.34, 0.96);
@@ -507,7 +526,7 @@ half4 main(float2 fragCoord) {
     }
 
     if (surgeEnv > 0.0001) {
-        float frontR = 1.78 * (1.0 - pow(max(1.0 - sp, 0.0), 1.30));
+        float frontR = 1.78 * (1.0 - pow(max(1.0 - sp, 0.0001), 1.30));
         float spread = 1.0 + 1.15 * sp;
         float dr = (r - (frontR + 0.14 * (silk - 0.5))) / spread;
         float arc = (dr >= 0.0 ? exp(-dr * dr * 15.0) : exp(-dr * dr * 3.2)) * surgeEnv;
@@ -572,7 +591,7 @@ half4 main(float2 fragCoord) {
     float outAlpha = clamp(a + da * (1.0 - a), 0.0, 1.0);
     float3 premulRgb = clamp(c, 0.0, 1.0) * a * (1.0 - da) + clamp(dc, 0.0, 1.0) * da;
     if (outAlpha > 0.0006) {
-        float d = (ign(fragCoord + fract(t * 1.7) * float2(37.0, 19.0)) - 0.5) * (1.4 / 255.0);
+        float d = (ign(fragCoord + posFract(t * 1.7) * float2(37.0, 19.0)) - 0.5) * (1.4 / 255.0);
         float dF = smoothstep(0.0006, 0.008, outAlpha);
         outAlpha = clamp(outAlpha + d * dF, 0.0, 1.0);
         premulRgb = clamp(premulRgb + float3(d * dF), float3(0.0), float3(outAlpha));
