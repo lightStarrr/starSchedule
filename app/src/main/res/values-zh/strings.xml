@@ -90,7 +90,6 @@
     <string name="label_start_date">开学日期</string>
     <string name="content_desc_select_date">选择日期</string>
     <string name="support_invalid_date">请使用有效的日期格式</string>
-    <string name="toggle_show_weekend">显示周末</string>
     <string name="toggle_show_other_weeks">显示非本周课程</string>
     <string name="label_row_height">课时行高度</string>
     <string name="label_reminder_lead_time">课前提醒时间</string>
@@ -470,6 +469,7 @@
     <string name="ai_recognize_tool_reading_generic">查看文件内容</string>
     <string name="ai_recognize_tool_inspecting_photo">查看图片内容</string>
     <string name="ai_recognize_tool_reading_templates">查看作息时间模板</string>
+    <string name="ai_recognize_tool_reading_template_named">查看%1$s作息模板</string>
     <string name="ai_recognize_tool_asking_user">等待你的回复</string>
     <string name="ai_recognize_tool_submitting_timetable">整理课表结果</string>
     <string name="ai_recognize_tool_generic">正在处理</string>
@@ -478,6 +478,9 @@
     <string name="ai_recognize_question_input_placeholder">输入你的回复…</string>
     <string name="ai_recognize_question_send">发送</string>
     <string name="ai_recognize_question_collapse_input">收起输入</string>
+    <string name="ai_recognize_round_limit_question">已识别 %1$d 轮仍未完成，是否再继续 %2$d 轮？</string>
+    <string name="ai_recognize_round_limit_continue">继续（+%1$d 轮）</string>
+    <string name="ai_recognize_round_limit_stop">停止识别</string>
     <string name="home_action_timetable_short">课表</string>
     <string name="home_action_settings">设置</string>
     <string name="home_action_more">更多操作</string>

@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -380,6 +381,13 @@ private fun AiRecognizeImportScreen(
     }
 
     val activeQuestion = if (stage == AiRecognizeStage.Orbiting) runState.pendingQuestion else null
+    val focusedAttachmentItemId = if (stage == AiRecognizeStage.Orbiting && activeQuestion == null) {
+        runState.focusedAttachmentItemId
+    } else {
+        null
+    }
+    val currentFocusedAttachmentItemId by rememberUpdatedState(focusedAttachmentItemId)
+    val itemOffsetProviders = remember { HashMap<Long, () -> Offset>() }
     val questionLiftState = animateFloatAsState(
         targetValue = if (activeQuestion != null) 1f else 0f,
         animationSpec = if (animationsEnabled) {
@@ -398,13 +406,17 @@ private fun AiRecognizeImportScreen(
         else -> AiAssistantExpression.Neutral
     }
 
-    val toolStatusText = resolveToolActivityText(runState.lastToolActivity)
+    val captionText = when (val caption = runState.orbitCaption) {
+        is AiOrbitCaption.Tool -> resolveToolActivityText(caption.activity)
+        is AiOrbitCaption.AssistantSpeech -> caption.text
+        is AiOrbitCaption.UserReply -> caption.text
+        null -> null
+    }
     val orbitQuoteText = activeQuestion?.request?.question
-        ?: runState.lastUserReply
-        ?: toolStatusText
+        ?: captionText
         ?: inputText
     val showOrbitQuotes = activeQuestion == null &&
-        (runState.lastUserReply != null || toolStatusText == null)
+        (runState.orbitCaption == null || runState.orbitCaption is AiOrbitCaption.UserReply)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -426,9 +438,9 @@ private fun AiRecognizeImportScreen(
         val surroundBottomSafeLimitPx = when {
             stage == AiRecognizeStage.Orbiting && activeQuestion != null -> {
                 val reservePx = if (controlsHeightPx > 0) {
-                    controlsHeightPx + with(density) { 112.dp.toPx() }
+                    controlsHeightPx + with(density) { 132.dp.toPx() }
                 } else {
-                    with(density) { 260.dp.toPx() }
+                    with(density) { 280.dp.toPx() }
                 }
                 (containerSize.height.toFloat() - navBarBottomPx - reservePx)
                     .coerceAtLeast(topSafeInsetPx + with(density) { 80.dp.toPx() })
@@ -568,6 +580,10 @@ private fun AiRecognizeImportScreen(
                     AiAssistantAvatar(
                         expression = expression,
                         interactive = true,
+                        gazeActive = focusedAttachmentItemId != null,
+                        gazeTargetOffsetProvider = {
+                            currentFocusedAttachmentItemId?.let { itemOffsetProviders[it]?.invoke() }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -655,6 +671,15 @@ private fun AiRecognizeImportScreen(
                     FloatingOrbitMode.Surround
                 } else {
                     FloatingOrbitMode.Input
+                },
+                focusedItemId = focusedAttachmentItemId,
+                avoidBottomArea = stage == AiRecognizeStage.Orbiting && activeQuestion != null,
+                onRegisterItemOffsetProvider = { itemId, provider ->
+                    if (provider == null) {
+                        itemOffsetProviders.remove(itemId)
+                    } else {
+                        itemOffsetProviders[itemId] = provider
+                    }
                 },
                 onRemoveItem = { attachmentId ->
                     attachments = attachments.filterNot { it.id == attachmentId }
@@ -875,6 +900,15 @@ private fun resolveToolActivityText(activity: AiImportToolActivity?): String? {
 
         AiImportToolActivity.ReadingLessonTimeTemplates ->
             stringResource(R.string.ai_recognize_tool_reading_templates)
+
+        is AiImportToolActivity.ReadingLessonTimeTemplate -> {
+            val name = activity.templateName?.trim()?.takeIf { it.isNotEmpty() }
+            if (name != null) {
+                stringResource(R.string.ai_recognize_tool_reading_template_named, name)
+            } else {
+                stringResource(R.string.ai_recognize_tool_reading_templates)
+            }
+        }
 
         is AiImportToolActivity.AskingUser ->
             stringResource(R.string.ai_recognize_tool_asking_user)

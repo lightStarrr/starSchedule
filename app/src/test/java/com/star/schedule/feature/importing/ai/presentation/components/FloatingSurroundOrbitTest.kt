@@ -1,6 +1,9 @@
 package com.star.schedule.feature.importing.ai.presentation.components
 
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.abs
 import kotlin.math.sqrt
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -139,5 +142,151 @@ class FloatingSurroundOrbitTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `focused front point stays directly ahead of avatar and inside bottom limit`() {
+        val density = 450f / 160f
+        val width = 1080f
+        val height = 2400f
+        val cardW = 50f * density
+        val cardH = 64f * density
+        val edgePad = 14f * density
+        val topSafe = 54f * density
+        val bottomSafe = 2000f
+        val avatarX = width / 2f
+        val avatarY = height / 2f
+        val frontOffset = 108f * density
+
+        val front = computeFocusedFrontPoint(
+            containerWidthPx = width,
+            containerHeightPx = height,
+            cardWidthPx = cardW,
+            cardHeightPx = cardH,
+            edgePaddingPx = edgePad,
+            topSafeInsetPx = topSafe,
+            bottomSafeLimitPx = bottomSafe,
+            avatarCenterX = avatarX,
+            avatarCenterY = avatarY,
+            frontOffsetYPx = frontOffset,
+        )
+        assertEquals(0f, front.x, 0.5f)
+        assertEquals(frontOffset, front.y, 0.5f)
+
+        val tightFront = computeFocusedFrontPoint(
+            containerWidthPx = width,
+            containerHeightPx = height,
+            cardWidthPx = cardW,
+            cardHeightPx = cardH,
+            edgePaddingPx = edgePad,
+            topSafeInsetPx = topSafe,
+            bottomSafeLimitPx = avatarY + 80f,
+            avatarCenterX = avatarX,
+            avatarCenterY = avatarY,
+            frontOffsetYPx = frontOffset,
+        )
+        assertTrue(avatarY + tightFront.y + cardH / 2f <= avatarY + 80f + 0.5f)
+    }
+
+    @Test
+    fun `arc surround orbit avoids bottom question area and keeps cards finite, clear, and non-overlapping`() {
+        val density = 450f / 160f
+        val width = 1080f
+        val height = 2400f
+        val cardW = 50f * density
+        val cardH = 64f * density
+        val edgePad = 14f * density
+        val topSafe = 54f * density
+        // 模拟 ask_user 弹出：角色上移且底部安全区明显收紧
+        val avatarX = width / 2f
+        val avatarY = height * (0.5f - 0.16f)
+        val bottomSafe = height - 920f
+        val clearance = 108f * density
+        val baseRx = 132f * density
+        val baseRy = 160f * density
+
+        val minCenterX = edgePad + cardW / 2f
+        val maxCenterX = width - edgePad - cardW / 2f
+        val minCenterY = topSafe + cardH / 2f
+        val maxCenterY = minOf(height - edgePad, bottomSafe) - cardH / 2f
+
+        for (totalCount in 1..9) {
+            val points = (0 until totalCount).map { index ->
+                computeArcSurroundOrbitPoint(
+                    index = index,
+                    totalCount = totalCount,
+                    containerWidthPx = width,
+                    containerHeightPx = height,
+                    cardWidthPx = cardW,
+                    cardHeightPx = cardH,
+                    edgePaddingPx = edgePad,
+                    topSafeInsetPx = topSafe,
+                    bottomSafeLimitPx = bottomSafe,
+                    avatarCenterX = avatarX,
+                    avatarCenterY = avatarY,
+                    clearanceRadiusPx = clearance,
+                    baseRxPx = baseRx,
+                    baseRyPx = baseRy,
+                )
+            }
+
+            points.forEach { point ->
+                assertTrue(point.x.isFinite() && point.y.isFinite())
+                val absX = avatarX + point.x
+                val absY = avatarY + point.y
+                assertTrue("total=$totalCount absX=$absX", absX in (minCenterX - 0.5f)..(maxCenterX + 0.5f))
+                assertTrue("total=$totalCount absY=$absY > maxCenterY=$maxCenterY", absY in (minCenterY - 0.5f)..(maxCenterY + 0.5f))
+                val distFromAvatar = sqrt(point.x * point.x + point.y * point.y)
+                assertTrue("total=$totalCount dist=$distFromAvatar", distFromAvatar >= clearance - 0.5f)
+            }
+
+            if (totalCount >= 2) {
+                for (i in points.indices) {
+                    for (j in i + 1 until points.size) {
+                        val dx = points[i].x - points[j].x
+                        val dy = points[i].y - points[j].y
+                        val pairDist = sqrt(dx * dx + dy * dy)
+                        assertTrue(
+                            "total=$totalCount pair ($i, $j) too close: ${pairDist / density}dp",
+                            pairDist >= 52f * density,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `avatar gaze offset tracks target direction and clamps magnitude`() {
+        assertEquals(
+            Offset.Zero,
+            computeAvatarGazeEyeOffset(
+                deltaX = 0f,
+                deltaY = 0f,
+                referenceDistancePx = 200f,
+                maxShiftX = 22f,
+                maxShiftY = 14f,
+            ),
+        )
+
+        val downFront = computeAvatarGazeEyeOffset(
+            deltaX = 0f,
+            deltaY = 300f,
+            referenceDistancePx = 200f,
+            maxShiftX = 22f,
+            maxShiftY = 14f,
+        )
+        assertEquals(0f, downFront.x, 0.001f)
+        assertEquals(14f, downFront.y, 0.001f)
+
+        val topLeft = computeAvatarGazeEyeOffset(
+            deltaX = -100f,
+            deltaY = -100f,
+            referenceDistancePx = 200f,
+            maxShiftX = 22f,
+            maxShiftY = 14f,
+        )
+        assertTrue(topLeft.x < 0f && topLeft.y < 0f)
+        assertTrue(abs(topLeft.x) <= 22f && abs(topLeft.y) <= 14f)
     }
 }

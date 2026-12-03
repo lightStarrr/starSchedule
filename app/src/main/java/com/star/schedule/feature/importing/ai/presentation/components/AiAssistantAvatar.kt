@@ -19,11 +19,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.random.Random
@@ -81,12 +84,16 @@ fun AiAssistantAvatar(
     bodyColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     eyeColor: Color = MaterialTheme.colorScheme.primaryContainer,
     onClick: (() -> Unit)? = null,
+    gazeTargetOffsetProvider: (() -> Offset?)? = null,
+    gazeActive: Boolean = false,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val coroutineScope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentGazeProvider by rememberUpdatedState(gazeTargetOffsetProvider)
     val density = LocalDensity.current
     val maxDragPx = with(density) { DRAG_MAX_OFFSET.toPx() }
+    val gazeReferenceDistPx = with(density) { GAZE_REFERENCE_DISTANCE.toPx() }
 
     var isDragging by remember { mutableStateOf(false) }
 
@@ -146,6 +153,52 @@ fun AiAssistantAvatar(
         animationSpec = if (animationsEnabled) spatialSpec else snap(),
         label = "ai_avatar_eye_y",
     )
+    var gazeEyeX by remember { mutableFloatStateOf(0f) }
+    var gazeEyeY by remember { mutableFloatStateOf(0f) }
+    val gazeAllowed = gazeActive &&
+        !isDragging &&
+        effectiveExpression != AiAssistantExpression.Wink &&
+        effectiveExpression != AiAssistantExpression.Happy &&
+        effectiveExpression != AiAssistantExpression.Blink
+    val gazeBlendState = animateFloatAsState(
+        targetValue = if (gazeAllowed) 1f else 0f,
+        animationSpec = if (animationsEnabled) spatialSpec else snap(),
+        label = "ai_avatar_gaze_blend",
+    )
+    LaunchedEffect(gazeActive, animationsEnabled, gazeReferenceDistPx) {
+        if (!gazeActive) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                val dtSec = if (lastNanos == 0L) {
+                    0.016f
+                } else {
+                    ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                }
+                lastNanos = frameNanos
+                val delta = currentGazeProvider?.invoke()
+                val target = if (delta != null) {
+                    computeAvatarGazeEyeOffset(
+                        deltaX = delta.x,
+                        deltaY = delta.y,
+                        referenceDistancePx = gazeReferenceDistPx,
+                        maxShiftX = EYE_SHIFT_X,
+                        maxShiftY = EYE_SHIFT_Y,
+                    )
+                } else {
+                    Offset(targetOffsetX, targetOffsetY)
+                }
+                if (!animationsEnabled) {
+                    gazeEyeX = target.x
+                    gazeEyeY = target.y
+                } else {
+                    val alpha = 1f - exp(-dtSec * GAZE_FOLLOW_DAMPING)
+                    gazeEyeX = lerp(gazeEyeX, target.x, alpha)
+                    gazeEyeY = lerp(gazeEyeY, target.y, alpha)
+                }
+            }
+        }
+    }
     val eyeHeightState = animateFloatAsState(
         targetValue = targetEyeHeight,
         animationSpec = if (animationsEnabled) spatialSpec else snap(),
@@ -303,8 +356,9 @@ fun AiAssistantAvatar(
             }) {
                 drawPath(path = bodyPath, color = bodyColor)
 
-                val eyeOffsetX = eyeOffsetXState.value
-                val currentEyeCenterY = EYE_CENTER_Y + eyeOffsetYState.value
+                val gazeWeight = gazeBlendState.value.coerceIn(0f, 1f)
+                val eyeOffsetX = lerp(eyeOffsetXState.value, gazeEyeX, gazeWeight)
+                val currentEyeCenterY = EYE_CENTER_Y + lerp(eyeOffsetYState.value, gazeEyeY, gazeWeight)
                 val allowAutoBlink = effectiveExpression != AiAssistantExpression.Wink &&
                     effectiveExpression != AiAssistantExpression.Happy
                 val blinkWeight = if (allowAutoBlink) autoBlinkFactor.value.coerceIn(0f, 1f) else 0f
@@ -409,6 +463,22 @@ private fun DrawScope.drawCapsuleEye(
     )
 }
 
+internal fun computeAvatarGazeEyeOffset(
+    deltaX: Float,
+    deltaY: Float,
+    referenceDistancePx: Float,
+    maxShiftX: Float,
+    maxShiftY: Float,
+): Offset {
+    val dist = hypot(deltaX, deltaY)
+    if (dist <= 0.5f || referenceDistancePx <= 0f) return Offset.Zero
+    val strength = (dist / referenceDistancePx).coerceIn(0f, 1f)
+    return Offset(
+        x = (deltaX / dist) * maxShiftX * strength,
+        y = (deltaY / dist) * maxShiftY * strength,
+    )
+}
+
 private fun lerp(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
 
@@ -444,6 +514,8 @@ private const val IDLE_BLINK_HOLD_MS = 55L
 private const val PRESS_SCALE = 0.94f
 
 private val DRAG_MAX_OFFSET = 9.dp
+private val GAZE_REFERENCE_DISTANCE = 96.dp
+private const val GAZE_FOLLOW_DAMPING = 14f
 private const val DRAG_RESISTANCE = 2.0f
 private const val DRAG_STRETCH_MAX = 0.06f
 private const val DRAG_SQUASH_MAX = 0.045f

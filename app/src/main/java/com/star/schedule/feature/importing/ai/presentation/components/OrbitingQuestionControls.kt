@@ -57,7 +57,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -134,14 +133,11 @@ fun OrbitingQuestionControls(
     }
 
     val exitOffsetPx = with(density) { EXIT_OFFSET_Y.toPx() }
-    val hasContext = !request.context?.trim().isNullOrEmpty()
     val optionStaggerCap = minOf(request.options.size, 5) * OPTION_STAGGER_STEP_MS
     val actionRowDelayMs = if (request.options.isNotEmpty()) {
         OPTION_BASE_DELAY_MS + optionStaggerCap + ACTION_ROW_EXTRA_DELAY_MS
-    } else if (hasContext) {
-        CONTEXT_DELAY_MS + 65L
     } else {
-        CONTEXT_DELAY_MS
+        OPTION_BASE_DELAY_MS
     }
 
     Box(
@@ -163,28 +159,6 @@ fun OrbitingQuestionControls(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            request.context?.trim()?.takeIf { it.isNotEmpty() }?.let { contextNote ->
-                StaggeredFloatInItem(
-                    itemKey = activeQuestion.id,
-                    delayMillis = CONTEXT_DELAY_MS,
-                    initialOffsetY = 12.dp,
-                    initialScale = 0.96f,
-                    animationsEnabled = animationsEnabled,
-                ) {
-                    Text(
-                        text = contextNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                            alpha = if (darkTheme) 0.88f else 0.84f,
-                        ),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                }
-            }
-
             if (request.options.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -558,7 +532,6 @@ private val EXIT_OFFSET_Y = 10.dp
 private const val EXIT_END_SCALE = 0.96f
 private const val EXIT_DURATION_MS = 180
 
-private const val CONTEXT_DELAY_MS = 60L
 private const val OPTION_BASE_DELAY_MS = 95L
 private const val OPTION_STAGGER_STEP_MS = 45L
 private const val MAX_OPTION_STAGGER_MS = 225L

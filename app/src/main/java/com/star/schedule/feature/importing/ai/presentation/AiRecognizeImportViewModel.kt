@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.star.schedule.R
 import com.star.schedule.feature.ai.domain.AiChatClient
 import com.star.schedule.feature.importing.ai.data.AiAttachmentInput
 import com.star.schedule.feature.importing.ai.data.AndroidAiAttachmentToolbox
@@ -24,34 +25,38 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+sealed interface AiOrbitCaption {
+    data class Tool(val activity: AiImportToolActivity) : AiOrbitCaption
+    data class AssistantSpeech(val text: String) : AiOrbitCaption
+    data class UserReply(val text: String) : AiOrbitCaption
+}
+
 data class AiPendingQuestion(
     val id: Long,
     val request: AiAskUserRequest,
 )
 
 sealed interface AiRecognizeRunUiState {
-    val lastToolActivity: AiImportToolActivity? get() = null
+    val orbitCaption: AiOrbitCaption? get() = null
     val pendingQuestion: AiPendingQuestion? get() = null
-    val lastUserReply: String? get() = null
+    val focusedAttachmentItemId: Long? get() = null
 
     data object Idle : AiRecognizeRunUiState
     data class Running(
-        override val lastToolActivity: AiImportToolActivity? = null,
+        override val orbitCaption: AiOrbitCaption? = null,
         override val pendingQuestion: AiPendingQuestion? = null,
-        override val lastUserReply: String? = null,
+        override val focusedAttachmentItemId: Long? = null,
     ) : AiRecognizeRunUiState
 
     data class Done(
         val rounds: Int,
         val replyPreview: String,
-        override val lastToolActivity: AiImportToolActivity? = null,
-        override val lastUserReply: String? = null,
+        override val orbitCaption: AiOrbitCaption? = null,
     ) : AiRecognizeRunUiState
 
     data class Error(
         val message: String,
-        override val lastToolActivity: AiImportToolActivity? = null,
-        override val lastUserReply: String? = null,
+        override val orbitCaption: AiOrbitCaption? = null,
     ) : AiRecognizeRunUiState
 }
 
@@ -69,9 +74,13 @@ class AiRecognizeImportViewModel(
 
     private var activeJob: Job? = null
     private var pendingAnswerDeferred: CompletableDeferred<String>? = null
+    private var runToken = 0L
     private var questionIdSeq = 0L
-    private var latestToolActivity: AiImportToolActivity? = null
-    private var latestUserReply: String? = null
+    private var attachmentItemIdsByToolId: Map<String, Long> = emptyMap()
+    private val captionScheduler = AiOrbitCaptionScheduler(
+        scope = viewModelScope,
+        onEmit = ::onCaptionEmitted,
+    )
 
     /**
      * 启动 AI 课表识别多轮对话，支持工具调用与挂起等待用户补充确认。
@@ -80,12 +89,16 @@ class AiRecognizeImportViewModel(
         userInput: String,
         attachments: List<FloatingAttachmentItem>,
     ) {
+        val sessionToken = ++runToken
         activeJob?.cancel()
+        captionScheduler.reset()
         pendingAnswerDeferred?.cancel()
         pendingAnswerDeferred = null
 
-        val inputs = attachments.mapNotNull { item ->
-            when (item) {
+        val mappedInputs = ArrayList<AiAttachmentInput>(attachments.size)
+        val idMapping = HashMap<String, Long>(attachments.size)
+        attachments.forEach { item ->
+            val input = when (item) {
                 is FloatingAttachmentItem.Photo -> AiAttachmentInput.Photo(uri = item.uri)
                 is FloatingAttachmentItem.Document -> AiAttachmentInput.Document(
                     uri = item.uri,
@@ -93,17 +106,19 @@ class AiRecognizeImportViewModel(
                     kind = item.kind,
                 )
                 is FloatingAttachmentItem.Note -> null
-            }
+            } ?: return@forEach
+            val toolAttachmentId = "att_${mappedInputs.size + 1}"
+            mappedInputs += input
+            idMapping[toolAttachmentId] = item.id
         }
+        attachmentItemIdsByToolId = idMapping
         val toolbox = AndroidAiAttachmentToolbox(
             context = appContext,
-            inputs = inputs,
+            inputs = mappedInputs,
         )
 
-        latestToolActivity = null
-        latestUserReply = null
         _uiState.value = AiRecognizeRunUiState.Running()
-        log(false, "[START] 开始 AI 课表识别对话（已启用系统提示词与实时 ask_user 交互问答），附件数=${inputs.size}")
+        log(false, "[START] 开始 AI 课表识别对话（已启用系统提示词与实时 ask_user 交互问答），附件数=${mappedInputs.size}")
 
         activeJob = viewModelScope.launch {
             try {
@@ -113,68 +128,71 @@ class AiRecognizeImportViewModel(
                         toolbox = toolbox,
                         templateReader = templateReader,
                         userQuestionPrompter = AiUserQuestionPrompter { request ->
-                            val deferred = CompletableDeferred<String>()
-                            pendingAnswerDeferred?.cancel()
-                            pendingAnswerDeferred = deferred
-                            val pending = AiPendingQuestion(
-                                id = ++questionIdSeq,
-                                request = request,
+                            awaitUserQuestion(request)
+                        },
+                        onRoundLimitReached = { completedRounds, extensionStep ->
+                            val continueLabel = appContext.getString(
+                                R.string.ai_recognize_round_limit_continue,
+                                extensionStep,
                             )
-                            _uiState.value = AiRecognizeRunUiState.Running(
-                                lastToolActivity = latestToolActivity,
-                                pendingQuestion = pending,
-                                lastUserReply = null,
+                            val stopLabel = appContext.getString(R.string.ai_recognize_round_limit_stop)
+                            val question = appContext.getString(
+                                R.string.ai_recognize_round_limit_question,
+                                completedRounds,
+                                extensionStep,
                             )
-                            try {
-                                deferred.await()
-                            } finally {
-                                if (pendingAnswerDeferred === deferred) {
-                                    pendingAnswerDeferred = null
-                                }
-                            }
+                            val answer = awaitUserQuestion(
+                                AiAskUserRequest(
+                                    question = question,
+                                    options = listOf(continueLabel, stopLabel),
+                                    allowMultiple = false,
+                                ),
+                            )
+                            isRoundLimitContinueAnswer(answer, continueLabel)
                         },
                         systemPrompt = AiImportSystemPrompt.build(),
                         includeVisualTool = true,
                         includeTemplateTool = true,
                         includeAskUserTool = true,
                         includeSubmitTool = true,
+                        onAssistantSpeech = { speech ->
+                            if (runToken != sessionToken) return@run
+                            captionScheduler.showAssistantSpeech(speech)
+                        },
                         onToolActivity = { activity ->
-                            latestToolActivity = activity
-                            latestUserReply = null
-                            _uiState.value = AiRecognizeRunUiState.Running(
-                                lastToolActivity = activity,
-                                pendingQuestion = null,
-                                lastUserReply = null,
-                            )
+                            if (runToken != sessionToken) return@run
+                            captionScheduler.enqueueTool(activity)
                         },
                         log = log,
                     )
                 ) {
                     is AiImportRunResult.Replied -> {
+                        val finalSpeech = AiImportAgentUseCase.sanitizeAssistantSpeech(result.reply)
+                        val finalCaption = captionScheduler.finishWithSpeech(finalSpeech)
                         log(false, "[DONE] 对话结束，共 ${result.rounds} 轮")
                         _uiState.value = AiRecognizeRunUiState.Done(
                             rounds = result.rounds,
                             replyPreview = result.reply.trim(),
-                            lastToolActivity = latestToolActivity,
-                            lastUserReply = latestUserReply,
+                            orbitCaption = finalCaption,
                         )
                     }
 
                     is AiImportRunResult.Submitted -> {
+                        val finalSpeech = AiImportAgentUseCase.sanitizeAssistantSpeech(result.reply)
+                        val finalCaption = captionScheduler.finishWithSpeech(finalSpeech)
                         log(false, "[DONE] 已提交结构化结果，共 ${result.rounds} 轮")
                         _uiState.value = AiRecognizeRunUiState.Done(
                             rounds = result.rounds,
                             replyPreview = result.reply.trim(),
-                            lastToolActivity = latestToolActivity,
-                            lastUserReply = latestUserReply,
+                            orbitCaption = finalCaption,
                         )
                     }
 
                     is AiImportRunResult.Failed -> {
+                        captionScheduler.preemptForQuestion()
                         _uiState.value = AiRecognizeRunUiState.Error(
                             message = result.error.message,
-                            lastToolActivity = latestToolActivity,
-                            lastUserReply = latestUserReply,
+                            orbitCaption = captionScheduler.current,
                         )
                     }
                 }
@@ -190,26 +208,83 @@ class AiRecognizeImportViewModel(
         if (trimmed.isEmpty()) return
         val deferred = pendingAnswerDeferred ?: return
         pendingAnswerDeferred = null
-        latestUserReply = trimmed
-        latestToolActivity = null
         _uiState.value = AiRecognizeRunUiState.Running(
-            lastToolActivity = null,
+            orbitCaption = captionScheduler.current,
             pendingQuestion = null,
-            lastUserReply = trimmed,
+            focusedAttachmentItemId = null,
         )
+        captionScheduler.showUserReply(trimmed)
         log(false, "[USER][ASK_REPLY] $trimmed")
         deferred.complete(trimmed)
     }
 
     fun cancelRecognition() {
+        runToken++
+        captionScheduler.reset()
         pendingAnswerDeferred?.cancel()
         pendingAnswerDeferred = null
         activeJob?.cancel()
         activeJob = null
-        latestToolActivity = null
-        latestUserReply = null
+        attachmentItemIdsByToolId = emptyMap()
         _uiState.value = AiRecognizeRunUiState.Idle
     }
+
+    private suspend fun awaitUserQuestion(request: AiAskUserRequest): String {
+        captionScheduler.preemptForQuestion()
+        val deferred = CompletableDeferred<String>()
+        pendingAnswerDeferred?.cancel()
+        pendingAnswerDeferred = deferred
+        val pending = AiPendingQuestion(
+            id = ++questionIdSeq,
+            request = request,
+        )
+        _uiState.value = AiRecognizeRunUiState.Running(
+            orbitCaption = captionScheduler.current,
+            pendingQuestion = pending,
+            focusedAttachmentItemId = null,
+        )
+        return try {
+            deferred.await()
+        } finally {
+            if (pendingAnswerDeferred === deferred) {
+                pendingAnswerDeferred = null
+            }
+        }
+    }
+
+    private fun onCaptionEmitted(caption: AiOrbitCaption?) {
+        val current = _uiState.value
+        if (current is AiRecognizeRunUiState.Running && current.pendingQuestion == null) {
+            _uiState.value = AiRecognizeRunUiState.Running(
+                orbitCaption = caption,
+                pendingQuestion = null,
+                focusedAttachmentItemId = resolveFocusedAttachmentItemId(caption),
+            )
+        }
+    }
+
+    private fun resolveFocusedAttachmentItemId(caption: AiOrbitCaption?): Long? {
+        val tool = (caption as? AiOrbitCaption.Tool)?.activity ?: return null
+        val toolAttachmentId = when (tool) {
+            is AiImportToolActivity.ReadingDocument -> tool.attachmentId
+            is AiImportToolActivity.InspectingVisual -> tool.attachmentId
+            else -> null
+        } ?: return null
+        return attachmentItemIdsByToolId[toolAttachmentId]
+    }
+}
+
+internal fun isRoundLimitContinueAnswer(
+    answer: String,
+    continueOptionLabel: String,
+): Boolean {
+    val normalized = answer.trim().lowercase()
+    if (normalized.isEmpty()) return false
+    if (normalized == continueOptionLabel.trim().lowercase()) return true
+    val stopKeywords = listOf("停止", "取消", "算了", "不用", "不要", "退出", "stop", "cancel", "no")
+    if (stopKeywords.any { normalized.contains(it) }) return false
+    val continueKeywords = listOf("继续", "好", "行", "可以", "是", "yes", "ok", "continue", "more")
+    return continueKeywords.any { normalized.contains(it) }
 }
 
 class AiRecognizeImportViewModelFactory(

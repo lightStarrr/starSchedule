@@ -129,11 +129,22 @@ fun OrbitingPromptQuote(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        val availableWidthDp = if (constraints.hasBoundedWidth) maxWidth else DEFAULT_MAX_CONTAINER_WIDTH
-        val textAreaWidthDp = (availableWidthDp - sideReserveDp * 2)
-            .coerceAtLeast(MIN_TEXT_AREA_WIDTH)
-            .coerceAtMost(MAX_TEXT_AREA_WIDTH)
-        val textAreaWidthPx = with(density) { textAreaWidthDp.roundToPx().coerceAtLeast(1) }
+        val sideReservePxInt = with(density) { sideReserveDp.roundToPx().coerceAtLeast(0) }
+        val availableWidthPx = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            with(density) { DEFAULT_MAX_CONTAINER_WIDTH.roundToPx() }
+        }
+        val minTextAreaPx = with(density) { MIN_TEXT_AREA_WIDTH.roundToPx() }
+        val maxTextAreaPx = with(density) { MAX_TEXT_AREA_WIDTH.roundToPx() }
+        val textAreaWidthPx = (availableWidthPx - sideReservePxInt * 2)
+            .coerceAtLeast(minTextAreaPx)
+            .coerceAtMost(maxTextAreaPx)
+            .coerceAtLeast(1)
+        val totalWidthPx = textAreaWidthPx + sideReservePxInt * 2
+        val textAreaWidthDp = with(density) { textAreaWidthPx.toDp() }
+        val totalWidthDp = with(density) { totalWidthPx.toDp() }
+        val sideReservePx = sideReservePxInt.toFloat()
 
         val resolvedMaxLines = maxLines.coerceAtLeast(1)
         val fittedText = remember(normalized, textAreaWidthPx, resolvedMaxLines, rollMeasureStyle) {
@@ -319,9 +330,6 @@ fun OrbitingPromptQuote(
             }
         }
 
-        val totalWidthDp = textAreaWidthDp + sideReserveDp * 2
-        val sideReservePx = with(density) { sideReserveDp.toPx() }
-
         Box(
             modifier = Modifier
                 .width(totalWidthDp)
@@ -330,8 +338,8 @@ fun OrbitingPromptQuote(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = sideReserveDp),
+                    .align(Alignment.TopCenter)
+                    .width(textAreaWidthDp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 RollingText(
@@ -340,6 +348,8 @@ fun OrbitingPromptQuote(
                     color = textColor,
                     horizontalBias = 0f,
                     fallbackMaxLines = resolvedMaxLines,
+                    verticalAnchor = Alignment.Bottom,
+                    preserveSeparators = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
