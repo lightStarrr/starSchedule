@@ -6,7 +6,11 @@ internal data class TextRollPlan(val kept: List<Pair<Int, Int>>)
 internal fun String.rollGlyphs(): List<String> =
     codePoints().toArray().map { String(Character.toChars(it)) }
 
-internal fun planTextRoll(old: List<String>, new: List<String>): TextRollPlan {
+internal fun planTextRoll(
+    old: List<String>,
+    new: List<String>,
+    preserveSeparators: Boolean = true,
+): TextRollPlan {
     val minSize = minOf(old.size, new.size)
     var prefix = 0
     while (prefix < minSize && old[prefix] == new[prefix]) prefix++
@@ -21,11 +25,15 @@ internal fun planTextRoll(old: List<String>, new: List<String>): TextRollPlan {
         suffix = 0
     }
 
-    val oldSepIdx = (prefix until old.size - suffix)
-        .filter { old[it].isRollSeparator() }
-    val newSepIdx = (prefix until new.size - suffix)
-        .filter { new[it].isRollSeparator() }
-    val middlePairs = lcsPairs(old, new, oldSepIdx, newSepIdx)
+    val middlePairs = if (preserveSeparators) {
+        val oldSepIdx = (prefix until old.size - suffix)
+            .filter { old[it].isRollSeparator() }
+        val newSepIdx = (prefix until new.size - suffix)
+            .filter { new[it].isRollSeparator() }
+        lcsPairs(old, new, oldSepIdx, newSepIdx)
+    } else {
+        emptyList()
+    }
 
     val kept = buildList {
         for (i in 0 until prefix) add(i to i)
@@ -36,6 +44,28 @@ internal fun planTextRoll(old: List<String>, new: List<String>): TextRollPlan {
     }
     return TextRollPlan(kept)
 }
+
+/**
+ * 根据垂直锚点（0f=顶部、0.5f=居中、1f=底部），把某份布局内的字形纵坐标换算到当前动画容器高度下的局部 Y，
+ * 保证容器高度过渡期间该字形在屏幕上的绝对 Y 位置不发生跳变。
+ */
+internal fun rollVerticalAnchorOffset(
+    currentContainerHeightPx: Float,
+    layoutHeightPx: Float,
+    anchorFactor: Float,
+): Float = (currentContainerHeightPx - layoutHeightPx) * anchorFactor
+
+/**
+ * 计算保留字从旧布局 (oldY, oldHeightPx) 切换到新布局 (newY, newHeightPx) 时，
+ * 在给定垂直锚点下的真实屏幕纵坐标差值（供 shiftY 平滑归零）。
+ */
+internal fun rollVerticalShiftDelta(
+    oldY: Float,
+    oldHeightPx: Float,
+    newY: Float,
+    newHeightPx: Float,
+    anchorFactor: Float,
+): Float = (oldY - oldHeightPx * anchorFactor) - (newY - newHeightPx * anchorFactor)
 
 // 分隔符不随内容变化而滚动，只在中间段里做 LCS 配对
 private fun String.isRollSeparator(): Boolean {

@@ -108,4 +108,61 @@ class TextRollPlanTest {
         assertTrue(twenty.last() <= 200L)
         assertTrue(twenty.zipWithNext { a, b -> b - a }.all { it in 1..30L })
     }
+
+    @Test
+    fun `preserveSeparators false avoids cross-sentence space pairing while keeping shared affixes`() {
+        val unrelated = planTextRoll(
+            "第一行有课程。".rollGlyphs(),
+            "完全不同的第二段文本 123！".rollGlyphs(),
+            preserveSeparators = false,
+        )
+        assertTrue(unrelated.kept.isEmpty())
+
+        val sharedAffix = planTextRoll(
+            "查看 cou…ata.csv 的内容".rollGlyphs(),
+            "查看 cou…cel.xlsx 的内容".rollGlyphs(),
+            preserveSeparators = false,
+        )
+        assertTrue(sharedAffix.kept.contains(0 to 0))
+        assertTrue(sharedAffix.kept.contains(1 to 1))
+        assertTrue(sharedAffix.kept.contains(2 to 2))
+    }
+
+    @Test
+    fun `vertical anchor offset and shift delta prevent jumps between 1-line and 3-line layouts`() {
+        val oneLineH = 24f
+        val threeLineH = 72f
+
+        // 底部锚点（anchorFactor = 1f）：从 1 行 (24px) 展开到 3 行 (72px)
+        // 旧布局第 0 行顶部 y=0，绝对坐标 = containerTop + containerH - 24；
+        // 容器初始高度 = 24px 时，GhostGlyph 偏移为 0；容器最终高度 = 72px 时，GhostGlyph 偏移为 +48，屏幕绝对位置不变。
+        assertEquals(0f, rollVerticalAnchorOffset(oneLineH, oneLineH, 1f), 0.001f)
+        assertEquals(48f, rollVerticalAnchorOffset(threeLineH, oneLineH, 1f), 0.001f)
+
+        // 若新文本保留了第 1 行的字（newY=0, newH=72）而旧文本在第 1 行（oldY=0, oldH=24），
+        // 在容器仍处于 oldH=24 的起始瞬间，必须满足 anchorOffset(24, 72) + shiftDelta == oldY + anchorOffset(24, 24)
+        val deltaExpand = rollVerticalShiftDelta(
+            oldY = 0f,
+            oldHeightPx = oneLineH,
+            newY = 0f,
+            newHeightPx = threeLineH,
+            anchorFactor = 1f,
+        )
+        val startVisualY = 0f + rollVerticalAnchorOffset(oneLineH, threeLineH, 1f) + deltaExpand
+        assertEquals(0f, startVisualY, 0.001f)
+
+        // 从 3 行 (72px) 收缩回 1 行 (24px) 且居中锚点 (0.5f)：
+        val deltaShrink = rollVerticalShiftDelta(
+            oldY = 48f,
+            oldHeightPx = threeLineH,
+            newY = 0f,
+            newHeightPx = oneLineH,
+            anchorFactor = 0.5f,
+        )
+        val shrinkStartVisualY = 0f + rollVerticalAnchorOffset(threeLineH, oneLineH, 0.5f) + deltaShrink
+        assertEquals(48f, shrinkStartVisualY, 0.001f)
+
+        // 顶部锚点（0f）：anchorOffset 恒为 0
+        assertEquals(0f, rollVerticalAnchorOffset(threeLineH, oneLineH, 0f), 0.001f)
+    }
 }
