@@ -121,6 +121,11 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.StarSchedule" />
         <activity
+            android:name=".app.AiRecognizeImportActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.StarSchedule" />
+        <activity
             android:name=".app.RowHeightActivity"
             android:exported="false"
             android:theme="@style/Theme.StarSchedule" />

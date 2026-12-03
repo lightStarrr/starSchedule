@@ -1,0 +1,1217 @@
+package com.star.schedule.feature.importing.ai.presentation.components
+
+import android.content.Context
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.star.schedule.R
+import com.star.schedule.core.designsystem.rememberAnimationsEnabled
+import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
+import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentBadge
+import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentShortTitle
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 悬浮附件轨道所处的交互阶段。 */
+enum class FloatingOrbitMode {
+    /** 输入阶段：仅在头像上方与两侧安全区内停靠，支持点击角标移除。 */
+    Input,
+
+    /** 环绕阶段：头像回到屏幕正中，照片、文档与文字围成 360° 轨道。 */
+    Surround,
+}
+
+/** 悬浮于 AI 助手周边的统一附件项（照片、文档小纸片或文字卡片）。 */
+@Immutable
+sealed interface FloatingAttachmentItem {
+    val id: Long
+    val uri: Uri?
+    val slotIndex: Int
+    val tiltDeg: Float
+    val jitterXDp: Float
+    val jitterYDp: Float
+
+    @Immutable
+    data class Photo(
+        override val id: Long,
+        override val uri: Uri,
+        override val slotIndex: Int,
+        override val tiltDeg: Float,
+        override val jitterXDp: Float = 0f,
+        override val jitterYDp: Float = 0f,
+    ) : FloatingAttachmentItem
+
+    @Immutable
+    data class Document(
+        override val id: Long,
+        override val uri: Uri,
+        override val slotIndex: Int,
+        override val tiltDeg: Float,
+        override val jitterXDp: Float = 0f,
+        override val jitterYDp: Float = 0f,
+        val kind: AiDocumentKind,
+        val badge: String,
+        val displayName: String,
+    ) : FloatingAttachmentItem
+
+    @Immutable
+    data class Note(
+        override val id: Long,
+        override val slotIndex: Int,
+        override val tiltDeg: Float,
+        override val jitterXDp: Float = 0f,
+        override val jitterYDp: Float = 0f,
+        val previewText: String,
+    ) : FloatingAttachmentItem {
+        override val uri: Uri? get() = null
+    }
+}
+
+const val MAX_FLOATING_ATTACHMENTS = 9
+const val FLOATING_TEXT_ITEM_ID = -1L
+
+@Immutable
+private data class OrbitSlot(
+    val offsetX: Dp,
+    val offsetY: Dp,
+    val tiltDeg: Float,
+)
+
+private data class OrbitPlacement(
+    val slotIndex: Int,
+    val tiltDeg: Float,
+    val jitterXDp: Float,
+    val jitterYDp: Float,
+)
+
+/** 基于指定轨道槽位生成带自然倾角扰动与站位微错落的悬浮照片项。 */
+fun createFloatingPhotoItem(
+    id: Long,
+    uri: Uri,
+    slotIndex: Int,
+): FloatingAttachmentItem.Photo {
+    val placement = buildOrbitPlacement(slotIndex)
+    return FloatingAttachmentItem.Photo(
+        id = id,
+        uri = uri,
+        slotIndex = placement.slotIndex,
+        tiltDeg = placement.tiltDeg,
+        jitterXDp = placement.jitterXDp,
+        jitterYDp = placement.jitterYDp,
+    )
+}
+
+/** 基于指定轨道槽位生成带自然倾角扰动与站位微错落的悬浮文档小纸片项。 */
+fun createFloatingDocumentItem(
+    id: Long,
+    uri: Uri,
+    slotIndex: Int,
+    kind: AiDocumentKind,
+    displayName: String?,
+): FloatingAttachmentItem.Document {
+    val placement = buildOrbitPlacement(slotIndex)
+    val badge = resolveAiDocumentBadge(kind = kind, displayName = displayName)
+    val shortTitle = resolveAiDocumentShortTitle(displayName = displayName, fallback = badge)
+    return FloatingAttachmentItem.Document(
+        id = id,
+        uri = uri,
+        slotIndex = placement.slotIndex,
+        tiltDeg = placement.tiltDeg,
+        jitterXDp = placement.jitterXDp,
+        jitterYDp = placement.jitterYDp,
+        kind = kind,
+        badge = badge,
+        displayName = shortTitle,
+    )
+}
+
+/** 基于输入的课表文本生成悬浮在角色身旁的文字小卡片项。 */
+fun createFloatingNoteItem(
+    id: Long,
+    text: String,
+    slotIndex: Int = 0,
+): FloatingAttachmentItem.Note {
+    val normalized = text.trim()
+        .lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString("\n")
+    val random = Random.Default
+    val tiltDeg = (-6f + (random.nextFloat() * 2f - 1f) * 4f)
+        .coerceIn(-MAX_TILT_DEG, MAX_TILT_DEG)
+    val jitterXDp = (random.nextFloat() * 2f - 1f) * POSITION_JITTER_X_DP
+    val jitterYDp = (random.nextFloat() * 2f - 1f) * POSITION_JITTER_Y_DP
+    return FloatingAttachmentItem.Note(
+        id = id,
+        slotIndex = slotIndex.coerceIn(0, INPUT_ORBIT_SLOTS.lastIndex),
+        tiltDeg = tiltDeg,
+        jitterXDp = jitterXDp,
+        jitterYDp = jitterYDp,
+        previewText = normalized,
+    )
+}
+
+private fun buildOrbitPlacement(slotIndex: Int): OrbitPlacement {
+    val clampedSlot = slotIndex.coerceIn(0, INPUT_ORBIT_SLOTS.lastIndex)
+    val baseTilt = INPUT_ORBIT_SLOTS[clampedSlot].tiltDeg
+    val random = Random.Default
+    val tiltJitter = (random.nextFloat() * 2f - 1f) * TILT_JITTER_DEG
+    val tiltDeg = (baseTilt + tiltJitter).coerceIn(-MAX_TILT_DEG, MAX_TILT_DEG)
+    val jitterXDp = (random.nextFloat() * 2f - 1f) * POSITION_JITTER_X_DP
+    val jitterYDp = (random.nextFloat() * 2f - 1f) * POSITION_JITTER_Y_DP
+    return OrbitPlacement(
+        slotIndex = clampedSlot,
+        tiltDeg = tiltDeg,
+        jitterXDp = jitterXDp,
+        jitterYDp = jitterYDp,
+    )
+}
+
+/**
+ * 悬浮在 AI 助手角色周边的统一附件轨道层（同时承载照片、文档小纸片与文字卡片）。
+ */
+@Composable
+fun FloatingAttachmentOrbitOverlay(
+    items: List<FloatingAttachmentItem>,
+    avatarCenterProvider: () -> Offset,
+    targetAvatarCenter: Offset,
+    containerSize: IntSize,
+    topSafeInsetPx: Float,
+    bottomSafeLimitPx: Float,
+    orbitMode: FloatingOrbitMode,
+    onRemoveItem: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (
+        items.isEmpty() ||
+        containerSize.width <= 0 ||
+        containerSize.height <= 0 ||
+        targetAvatarCenter == Offset.Zero
+    ) {
+        return
+    }
+
+    val animationsEnabled = rememberAnimationsEnabled()
+    val bobPhaseState = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(animationsEnabled) {
+        if (!animationsEnabled) {
+            bobPhaseState.floatValue = 0f
+            return@LaunchedEffect
+        }
+        val twoPi = (2.0 * PI).toFloat()
+        val radPerNano = twoPi / (BOB_PERIOD_MS * 1_000_000f)
+        var lastNanos = System.nanoTime()
+        while (true) {
+            val nowMs = SystemClock.uptimeMillis()
+            val waitMs = BOB_FRAME_INTERVAL_MS - (nowMs % BOB_FRAME_INTERVAL_MS)
+            delay(waitMs)
+            val nowNanos = System.nanoTime()
+            val dtNanos = (nowNanos - lastNanos).coerceIn(0L, BOB_MAX_DT_NANOS)
+            lastNanos = nowNanos
+            bobPhaseState.floatValue = (bobPhaseState.floatValue + dtNanos * radPerNano) % twoPi
+        }
+    }
+    val bobPhaseProvider: () -> Float = remember {
+        { bobPhaseState.floatValue }
+    }
+
+    val zOrders = remember { mutableStateMapOf<Long, Float>() }
+    var nextZOrder by remember { mutableFloatStateOf((MAX_FLOATING_ATTACHMENTS + 2).toFloat()) }
+
+    LaunchedEffect(items) {
+        val activeIds = items.mapTo(HashSet()) { it.id }
+        val staleIds = zOrders.keys.filter { it !in activeIds }
+        staleIds.forEach { zOrders.remove(it) }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        val totalCount = items.size
+        items.forEachIndexed { index, item ->
+            key(item.id) {
+                val cardZIndex = zOrders[item.id] ?: (index + 1).toFloat()
+                FloatingAttachmentCard(
+                    item = item,
+                    orbitIndex = index,
+                    orbitTotalCount = totalCount,
+                    orbitMode = orbitMode,
+                    avatarCenterProvider = avatarCenterProvider,
+                    targetAvatarCenter = targetAvatarCenter,
+                    containerSize = containerSize,
+                    topSafeInsetPx = topSafeInsetPx,
+                    bottomSafeLimitPx = bottomSafeLimitPx,
+                    bobPhaseProvider = bobPhaseProvider,
+                    onBringToFront = {
+                        val currentMax = zOrders.values.maxOrNull() ?: (MAX_FLOATING_ATTACHMENTS + 1).toFloat()
+                        nextZOrder = maxOf(nextZOrder, currentMax) + 1f
+                        zOrders[item.id] = nextZOrder
+                    },
+                    onRemove = { onRemoveItem(item.id) },
+                    modifier = Modifier.zIndex(cardZIndex),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingAttachmentCard(
+    item: FloatingAttachmentItem,
+    orbitIndex: Int,
+    orbitTotalCount: Int,
+    orbitMode: FloatingOrbitMode,
+    avatarCenterProvider: () -> Offset,
+    targetAvatarCenter: Offset,
+    containerSize: IntSize,
+    topSafeInsetPx: Float,
+    bottomSafeLimitPx: Float,
+    bobPhaseProvider: () -> Float,
+    onBringToFront: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val animationsEnabled = rememberAnimationsEnabled()
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val cardWidthDp = when (item) {
+        is FloatingAttachmentItem.Photo -> PHOTO_CARD_SIZE
+        is FloatingAttachmentItem.Document -> DOCUMENT_CARD_WIDTH
+        is FloatingAttachmentItem.Note -> NOTE_CARD_WIDTH
+    }
+    val cardHeightDp = when (item) {
+        is FloatingAttachmentItem.Photo -> PHOTO_CARD_SIZE
+        is FloatingAttachmentItem.Document -> DOCUMENT_CARD_HEIGHT
+        is FloatingAttachmentItem.Note -> NOTE_CARD_HEIGHT
+    }
+    val outerWidthDp = cardWidthDp + CARD_LAYER_PADDING * 2
+    val outerHeightDp = cardHeightDp + CARD_LAYER_PADDING * 2
+
+    val cardWidthPx = with(density) { cardWidthDp.toPx() }
+    val cardHeightPx = with(density) { cardHeightDp.toPx() }
+    val outerWidthPx = with(density) { outerWidthDp.toPx() }
+    val outerHeightPx = with(density) { outerHeightDp.toPx() }
+    val inputClearanceRadiusPx = with(density) { AVATAR_CLEARANCE_RADIUS.toPx() }
+    val surroundClearanceRadiusPx = with(density) { SURROUND_AVATAR_CLEARANCE_RADIUS.toPx() }
+    val baseRxPx = with(density) { SURROUND_ORBIT_RX.toPx() }
+    val baseRyPx = with(density) { SURROUND_ORBIT_RY.toPx() }
+    val noteEmergeStartYPx = with(density) { NOTE_EMERGE_START_Y.toPx() }
+    val edgePaddingPx = with(density) { CONTAINER_EDGE_PADDING.toPx() }
+    val bobAmplitudePx = with(density) { BOB_AMPLITUDE.toPx() }
+
+    val removable = orbitMode == FloatingOrbitMode.Input
+    val activeClearanceRadiusPx = if (orbitMode == FloatingOrbitMode.Surround) {
+        surroundClearanceRadiusPx
+    } else {
+        inputClearanceRadiusPx
+    }
+
+    val currentTargetAvatarCenter by rememberUpdatedState(targetAvatarCenter)
+    val currentContainerSize by rememberUpdatedState(containerSize)
+    val currentTopSafeInsetPx by rememberUpdatedState(topSafeInsetPx)
+    val currentBottomSafeLimitPx by rememberUpdatedState(bottomSafeLimitPx)
+    val currentClearanceRadiusPx by rememberUpdatedState(activeClearanceRadiusPx)
+    val currentOrbitIndex by rememberUpdatedState(orbitIndex)
+    val currentOrbitTotalCount by rememberUpdatedState(orbitTotalCount)
+    val currentRemovable by rememberUpdatedState(removable)
+    val currentAnimationsEnabled by rememberUpdatedState(animationsEnabled)
+    val currentOnBringToFront by rememberUpdatedState(onBringToFront)
+    val currentOnRemove by rememberUpdatedState(onRemove)
+
+    val thumbnail by produceState<ImageBitmap?>(initialValue = null, item.uri, item is FloatingAttachmentItem.Photo) {
+        if (item !is FloatingAttachmentItem.Photo) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            loadPhotoThumbnail(context = context, uri = item.uri, targetSizePx = THUMBNAIL_TARGET_PX)
+        }
+    }
+
+    val slot = INPUT_ORBIT_SLOTS[item.slotIndex.coerceIn(0, INPUT_ORBIT_SLOTS.lastIndex)]
+    val position = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val enterProgress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val exitProgress = remember { Animatable(1f) }
+
+    var isDragging by remember { mutableStateOf(false) }
+    var isRemoving by remember { mutableStateOf(false) }
+    var hasInitialized by remember { mutableStateOf(false) }
+    var isModeAnimating by remember { mutableStateOf(false) }
+    var boundaryEffectMode by remember { mutableStateOf(orbitMode) }
+    val currentIsRemoving by rememberUpdatedState(isRemoving)
+
+    fun resolveTargetOffset(mode: FloatingOrbitMode): Offset = when (mode) {
+        FloatingOrbitMode.Input -> {
+            val desiredOffset = Offset(
+                x = with(density) { (slot.offsetX + item.jitterXDp.dp).toPx() },
+                y = with(density) { (slot.offsetY + item.jitterYDp.dp).toPx() },
+            )
+            settleAttachmentOffset(
+                offset = desiredOffset,
+                fallbackDirection = Offset(slot.offsetX.value, slot.offsetY.value),
+                avatarCenter = currentTargetAvatarCenter,
+                containerSize = currentContainerSize,
+                cardWidthPx = cardWidthPx,
+                cardHeightPx = cardHeightPx,
+                edgePaddingPx = edgePaddingPx,
+                topSafeInsetPx = currentTopSafeInsetPx,
+                bottomSafeLimitPx = currentBottomSafeLimitPx,
+                clearanceRadiusPx = inputClearanceRadiusPx,
+            )
+        }
+
+        FloatingOrbitMode.Surround -> {
+            val jitterScale = if (currentOrbitTotalCount <= 6) 0.45f else 0.2f
+            val point = computeSurroundOrbitPoint(
+                index = currentOrbitIndex,
+                totalCount = currentOrbitTotalCount,
+                containerWidthPx = currentContainerSize.width.toFloat(),
+                containerHeightPx = currentContainerSize.height.toFloat(),
+                cardWidthPx = cardWidthPx,
+                cardHeightPx = cardHeightPx,
+                edgePaddingPx = edgePaddingPx,
+                topSafeInsetPx = currentTopSafeInsetPx,
+                bottomSafeLimitPx = currentBottomSafeLimitPx,
+                avatarCenterX = currentTargetAvatarCenter.x,
+                avatarCenterY = currentTargetAvatarCenter.y,
+                clearanceRadiusPx = surroundClearanceRadiusPx,
+                baseRxPx = baseRxPx,
+                baseRyPx = baseRyPx,
+                jitterXPx = with(density) { item.jitterXDp.dp.toPx() } * jitterScale,
+                jitterYPx = with(density) { item.jitterYDp.dp.toPx() } * jitterScale,
+            )
+            Offset(point.x, point.y)
+        }
+    }
+
+    val surroundIndexKey = if (orbitMode == FloatingOrbitMode.Surround) orbitIndex else -1
+    val surroundCountKey = if (orbitMode == FloatingOrbitMode.Surround) orbitTotalCount else -1
+    LaunchedEffect(orbitMode, surroundIndexKey, surroundCountKey) {
+        val isFirstRun = !hasInitialized
+        hasInitialized = true
+        isModeAnimating = true
+        try {
+            val targetOffset = resolveTargetOffset(orbitMode)
+            if (!currentAnimationsEnabled) {
+                position.snapTo(targetOffset)
+                enterProgress.snapTo(1f)
+            } else if (isFirstRun) {
+                if (item is FloatingAttachmentItem.Note && orbitMode == FloatingOrbitMode.Surround) {
+                    position.snapTo(Offset(0f, noteEmergeStartYPx))
+                }
+                coroutineScope {
+                    launch {
+                        position.animateTo(
+                            targetValue = targetOffset,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 300f),
+                        )
+                    }
+                    launch {
+                        enterProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+                        )
+                    }
+                }
+            } else {
+                enterProgress.snapTo(1f)
+                if (currentOrbitIndex > 0) {
+                    delay(currentOrbitIndex * 18L)
+                }
+                position.animateTo(
+                    targetValue = targetOffset,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+                )
+            }
+        } finally {
+            isModeAnimating = false
+        }
+    }
+
+    LaunchedEffect(bottomSafeLimitPx, topSafeInsetPx, targetAvatarCenter, orbitMode) {
+        if (orbitMode != FloatingOrbitMode.Input) {
+            boundaryEffectMode = orbitMode
+            return@LaunchedEffect
+        }
+        // 从 Surround 刚切回 Input 时交由主轨道动画完整回位，避免中间帧位置被安全边界强行截断。
+        if (boundaryEffectMode != FloatingOrbitMode.Input) {
+            boundaryEffectMode = FloatingOrbitMode.Input
+            return@LaunchedEffect
+        }
+        if (!hasInitialized || isModeAnimating || isDragging || isRemoving) {
+            return@LaunchedEffect
+        }
+        val current = position.value
+        val minSafeOffsetY = currentTopSafeInsetPx + cardHeightPx / 2f - currentTargetAvatarCenter.y
+        val maxSafeOffsetY = minOf(
+            currentContainerSize.height - edgePaddingPx,
+            currentBottomSafeLimitPx,
+        ) - cardHeightPx / 2f - currentTargetAvatarCenter.y
+        if (current.y in (minSafeOffsetY - 0.5f)..(maxSafeOffsetY + 0.5f)) return@LaunchedEffect
+        val adjusted = settleAttachmentOffset(
+            offset = current,
+            fallbackDirection = Offset(slot.offsetX.value, slot.offsetY.value),
+            avatarCenter = currentTargetAvatarCenter,
+            containerSize = currentContainerSize,
+            cardWidthPx = cardWidthPx,
+            cardHeightPx = cardHeightPx,
+            edgePaddingPx = edgePaddingPx,
+            topSafeInsetPx = currentTopSafeInsetPx,
+            bottomSafeLimitPx = currentBottomSafeLimitPx,
+            clearanceRadiusPx = inputClearanceRadiusPx,
+        )
+        if (currentAnimationsEnabled) {
+            position.animateTo(
+                targetValue = adjusted,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+            )
+        } else {
+            position.snapTo(adjusted)
+        }
+    }
+
+    LaunchedEffect(isRemoving) {
+        if (!isRemoving) return@LaunchedEffect
+        if (currentAnimationsEnabled) {
+            exitProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = REMOVE_ANIM_MS),
+            )
+        } else {
+            exitProgress.snapTo(0f)
+        }
+        currentOnRemove()
+    }
+
+    val dragScaleState = animateFloatAsState(
+        targetValue = if (isDragging) DRAG_SCALE else 1f,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.7f, stiffness = 420f)
+        } else {
+            snap()
+        },
+        label = "floating_attachment_drag_scale",
+    )
+    val cardTiltState = animateFloatAsState(
+        targetValue = if (isDragging) 0f else item.tiltDeg,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.72f, stiffness = 380f)
+        } else {
+            snap()
+        },
+        label = "floating_attachment_tilt",
+    )
+    val badgeScale by animateFloatAsState(
+        targetValue = if (removable) 1f else 0f,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.75f, stiffness = 420f)
+        } else {
+            snap()
+        },
+        label = "floating_attachment_badge_scale",
+    )
+
+    val itemDescription = stringResource(
+        when {
+            removable && item is FloatingAttachmentItem.Photo -> R.string.ai_recognize_remove_photo
+            removable && item is FloatingAttachmentItem.Document -> R.string.ai_recognize_remove_file
+            item is FloatingAttachmentItem.Photo -> R.string.ai_recognize_floating_photo
+            item is FloatingAttachmentItem.Document -> R.string.ai_recognize_floating_file
+            else -> R.string.ai_recognize_floating_text
+        },
+    )
+
+    Box(
+        modifier = modifier
+            .offset {
+                val avatarCenter = avatarCenterProvider()
+                IntOffset(
+                    x = (avatarCenter.x + position.value.x - outerWidthPx / 2f).roundToInt(),
+                    y = (avatarCenter.y + position.value.y - outerHeightPx / 2f).roundToInt(),
+                )
+            }
+            .size(width = outerWidthDp, height = outerHeightDp)
+            // 手势挂在仅包含纯平移的节点上，视觉缩放与旋转放在之后的 graphicsLayer 避免局部坐标抖动；环绕态下禁用拖拽与点击移除。
+            .then(
+                if (removable) {
+                    Modifier.pointerInput(item.id) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (currentIsRemoving) return@awaitEachGesture
+                            down.consume()
+                            currentOnBringToFront()
+
+                            var dragTarget = position.value
+                            var totalTravel = 0f
+                            var didDrag = false
+                            var wasUp = false
+                            coroutineScope.launch { position.stop() }
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+
+                                    if (!change.pressed) {
+                                        wasUp = !change.isConsumed
+                                        change.consume()
+                                        break
+                                    }
+
+                                    val delta = change.positionChange()
+                                    if (delta != Offset.Zero) {
+                                        totalTravel += delta.getDistance()
+                                        if (!didDrag && totalTravel > viewConfiguration.touchSlop) {
+                                            didDrag = true
+                                            isDragging = true
+                                        }
+                                        if (didDrag) {
+                                            change.consume()
+                                            dragTarget += delta
+                                            coroutineScope.launch { position.snapTo(dragTarget) }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                isDragging = false
+                                if (wasUp && !didDrag && currentRemovable) {
+                                    isRemoving = true
+                                } else if (didDrag && currentRemovable) {
+                                    val settled = settleAttachmentOffset(
+                                        offset = dragTarget,
+                                        fallbackDirection = Offset(slot.offsetX.value, slot.offsetY.value),
+                                        avatarCenter = currentTargetAvatarCenter,
+                                        containerSize = currentContainerSize,
+                                        cardWidthPx = cardWidthPx,
+                                        cardHeightPx = cardHeightPx,
+                                        edgePaddingPx = edgePaddingPx,
+                                        topSafeInsetPx = currentTopSafeInsetPx,
+                                        bottomSafeLimitPx = currentBottomSafeLimitPx,
+                                        clearanceRadiusPx = currentClearanceRadiusPx,
+                                    )
+                                    coroutineScope.launch {
+                                        if (currentAnimationsEnabled) {
+                                            position.animateTo(
+                                                targetValue = settled,
+                                                animationSpec = spring(dampingRatio = 0.60f, stiffness = 340f),
+                                            )
+                                        } else {
+                                            position.snapTo(settled)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            // 将整张卡片（含柔影与删除徽章）缓存为离屏 GPU 纹理，避免连续微旋转逐帧重光栅化矢量路径与触发图集冲洗。
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                val phaseActive = currentAnimationsEnabled && !isDragging && !isRemoving
+                val bobOffsetPx: Float
+                val swayDeg: Float
+                if (phaseActive) {
+                    val shiftedPhase = bobPhaseProvider() + item.slotIndex * BOB_PHASE_STEP_RAD
+                    bobOffsetPx = sin(shiftedPhase) * bobAmplitudePx
+                    swayDeg = cos(shiftedPhase) * SWAY_AMPLITUDE_DEG
+                } else {
+                    bobOffsetPx = 0f
+                    swayDeg = 0f
+                }
+                val combinedScale =
+                    (0.35f + 0.65f * enterProgress.value) * exitProgress.value * dragScaleState.value
+                translationY = bobOffsetPx
+                scaleX = combinedScale
+                scaleY = combinedScale
+                rotationZ = cardTiltState.value + swayDeg
+                alpha = enterProgress.value.coerceIn(0f, 1f) * exitProgress.value.coerceIn(0f, 1f)
+            }
+            .semantics {
+                contentDescription = itemDescription
+                if (removable) {
+                    role = Role.Button
+                }
+            },
+    ) {
+        when (item) {
+            is FloatingAttachmentItem.Photo -> {
+                PhotoThumbnailSheet(
+                    thumbnail = thumbnail,
+                    elevated = isDragging,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(PHOTO_CARD_SIZE),
+                )
+            }
+
+            is FloatingAttachmentItem.Document -> {
+                MiniDocumentSheet(
+                    kind = item.kind,
+                    badge = item.badge,
+                    title = item.displayName,
+                    elevated = isDragging,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(width = DOCUMENT_CARD_WIDTH, height = DOCUMENT_CARD_HEIGHT),
+                )
+            }
+
+            is FloatingAttachmentItem.Note -> {
+                MiniTextNoteSheet(
+                    previewText = item.previewText,
+                    elevated = isDragging,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(width = NOTE_CARD_WIDTH, height = NOTE_CARD_HEIGHT),
+                )
+            }
+        }
+
+        if (item !is FloatingAttachmentItem.Note && badgeScale > 0.01f) {
+            // 文档小纸片右上角有折耳，因此删除徽章移到左上角，照片继续保留在右上角。
+            val badgeAlignment = when (item) {
+                is FloatingAttachmentItem.Photo -> Alignment.TopEnd
+                is FloatingAttachmentItem.Document -> Alignment.TopStart
+                is FloatingAttachmentItem.Note -> Alignment.TopEnd
+            }
+            Box(
+                modifier = Modifier
+                    .align(badgeAlignment)
+                    .padding(1.dp)
+                    .size(18.dp)
+                    .graphicsLayer {
+                        scaleX = badgeScale
+                        scaleY = badgeScale
+                        alpha = badgeScale.coerceIn(0f, 1f)
+                    }
+                    .background(
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoThumbnailSheet(
+    thumbnail: ImageBitmap?,
+    elevated: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val darkTheme = isSystemInDarkTheme()
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val borderColor = MaterialTheme.colorScheme.surfaceBright
+    val shadowNearColor = Color.Black.copy(
+        alpha = when {
+            darkTheme && elevated -> 0.36f
+            darkTheme -> 0.24f
+            elevated -> 0.16f
+            else -> 0.09f
+        },
+    )
+    val shadowFarColor = Color.Black.copy(
+        alpha = when {
+            darkTheme && elevated -> 0.18f
+            darkTheme -> 0.11f
+            elevated -> 0.07f
+            else -> 0.04f
+        },
+    )
+    val shape = RoundedCornerShape(PHOTO_CORNER_RADIUS)
+
+    Box(
+        modifier = modifier
+            .drawWithCache {
+                val r = PHOTO_CORNER_RADIUS.toPx()
+                val corner = CornerRadius(r, r)
+                val shadowNearY = (if (elevated) 3.5.dp else 1.5.dp).toPx()
+                val shadowFarY = (if (elevated) 5.5.dp else 3.dp).toPx()
+                onDrawBehind {
+                    withTransform({ translate(left = 0f, top = shadowFarY) }) {
+                        drawRoundRect(color = shadowFarColor, cornerRadius = corner)
+                    }
+                    withTransform({ translate(left = 0f, top = shadowNearY) }) {
+                        drawRoundRect(color = shadowNearColor, cornerRadius = corner)
+                    }
+                }
+            }
+            .clip(shape)
+            .background(containerColor)
+            .border(width = 2.dp, color = borderColor, shape = shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (thumbnail != null) {
+            Image(
+                bitmap = thumbnail,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniTextNoteSheet(
+    previewText: String,
+    elevated: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val darkTheme = isSystemInDarkTheme()
+    val containerColor = if (darkTheme) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceBright
+    }
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val accentBarColor = MaterialTheme.colorScheme.primary
+    val shadowNearColor = Color.Black.copy(
+        alpha = when {
+            darkTheme && elevated -> 0.34f
+            darkTheme -> 0.22f
+            elevated -> 0.14f
+            else -> 0.08f
+        },
+    )
+    val shadowFarColor = Color.Black.copy(
+        alpha = when {
+            darkTheme && elevated -> 0.18f
+            darkTheme -> 0.10f
+            elevated -> 0.06f
+            else -> 0.035f
+        },
+    )
+    val shape = RoundedCornerShape(NOTE_CORNER_RADIUS)
+
+    Box(
+        modifier = modifier
+            .drawWithCache {
+                val r = NOTE_CORNER_RADIUS.toPx()
+                val corner = CornerRadius(r, r)
+                val shadowNearY = (if (elevated) 3.5.dp else 1.5.dp).toPx()
+                val shadowFarY = (if (elevated) 5.5.dp else 3.dp).toPx()
+                onDrawBehind {
+                    withTransform({ translate(left = 0f, top = shadowFarY) }) {
+                        drawRoundRect(color = shadowFarColor, cornerRadius = corner)
+                    }
+                    withTransform({ translate(left = 0f, top = shadowNearY) }) {
+                        drawRoundRect(color = shadowNearColor, cornerRadius = corner)
+                    }
+                }
+            }
+            .clip(shape)
+            .background(containerColor)
+            .border(width = 1.dp, color = borderColor, shape = shape)
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .fillMaxHeight()
+                    .background(color = accentBarColor, shape = CircleShape),
+            )
+            Text(
+                text = previewText,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                fontSize = 9.sp,
+                lineHeight = 11.5.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+internal data class OrbitPoint(val x: Float, val y: Float)
+
+internal fun computeSurroundOrbitPoint(
+    index: Int,
+    totalCount: Int,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    cardWidthPx: Float,
+    cardHeightPx: Float,
+    edgePaddingPx: Float,
+    topSafeInsetPx: Float,
+    bottomSafeLimitPx: Float,
+    avatarCenterX: Float,
+    avatarCenterY: Float,
+    clearanceRadiusPx: Float,
+    baseRxPx: Float,
+    baseRyPx: Float,
+    jitterXPx: Float = 0f,
+    jitterYPx: Float = 0f,
+): OrbitPoint {
+    if (totalCount <= 0) {
+        return settleAttachmentCoords(
+            offsetX = 0f,
+            offsetY = -clearanceRadiusPx,
+            fallbackX = 0f,
+            fallbackY = -1f,
+            avatarCenterX = avatarCenterX,
+            avatarCenterY = avatarCenterY,
+            containerWidthPx = containerWidthPx,
+            containerHeightPx = containerHeightPx,
+            cardWidthPx = cardWidthPx,
+            cardHeightPx = cardHeightPx,
+            edgePaddingPx = edgePaddingPx,
+            topSafeInsetPx = topSafeInsetPx,
+            bottomSafeLimitPx = bottomSafeLimitPx,
+            clearanceRadiusPx = clearanceRadiusPx,
+        )
+    }
+
+    val angleDeg = when (totalCount) {
+        1 -> -78f
+        2 -> if (index % 2 == 0) -135f else 45f
+        3 -> -90f + index * 120f
+        4 -> -135f + index * 90f
+        else -> -102f + (360f / totalCount) * index
+    }
+    val rad = angleDeg * (PI.toFloat() / 180f)
+    val cosA = cos(rad)
+    val sinA = sin(rad)
+    val radialFactor = if (totalCount >= 6) {
+        if (index % 2 == 0) 0.94f else 1.10f
+    } else {
+        1f
+    }
+
+    val maxSafeRx = (containerWidthPx / 2f - edgePaddingPx - cardWidthPx / 2f)
+        .coerceAtLeast(clearanceRadiusPx)
+    val maxSafeRy = (minOf(avatarCenterY - topSafeInsetPx, bottomSafeLimitPx - avatarCenterY) - cardHeightPx / 2f)
+        .coerceAtLeast(clearanceRadiusPx)
+    val rx = minOf(baseRxPx, maxSafeRx)
+    val ry = minOf(baseRyPx, maxSafeRy)
+
+    val rawX = cosA * rx * radialFactor + jitterXPx
+    val rawY = sinA * ry * radialFactor + jitterYPx
+
+    return settleAttachmentCoords(
+        offsetX = rawX,
+        offsetY = rawY,
+        fallbackX = cosA,
+        fallbackY = sinA,
+        avatarCenterX = avatarCenterX,
+        avatarCenterY = avatarCenterY,
+        containerWidthPx = containerWidthPx,
+        containerHeightPx = containerHeightPx,
+        cardWidthPx = cardWidthPx,
+        cardHeightPx = cardHeightPx,
+        edgePaddingPx = edgePaddingPx,
+        topSafeInsetPx = topSafeInsetPx,
+        bottomSafeLimitPx = bottomSafeLimitPx,
+        clearanceRadiusPx = clearanceRadiusPx,
+    )
+}
+
+private fun clampOrbitCoords(
+    offsetX: Float,
+    offsetY: Float,
+    avatarCenterX: Float,
+    avatarCenterY: Float,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    cardWidthPx: Float,
+    cardHeightPx: Float,
+    edgePaddingPx: Float,
+    topSafeInsetPx: Float,
+    bottomSafeLimitPx: Float,
+): OrbitPoint {
+    val halfWidth = cardWidthPx / 2f
+    val halfHeight = cardHeightPx / 2f
+    val minCenterX = edgePaddingPx + halfWidth
+    val maxCenterX = maxOf(minCenterX, containerWidthPx - edgePaddingPx - halfWidth)
+    val minCenterY = topSafeInsetPx + halfHeight
+    val effectiveBottom = minOf(containerHeightPx - edgePaddingPx, bottomSafeLimitPx)
+    val maxCenterY = maxOf(minCenterY, effectiveBottom - halfHeight)
+
+    val clampedX = (avatarCenterX + offsetX).coerceIn(minCenterX, maxCenterX) - avatarCenterX
+    val clampedY = (avatarCenterY + offsetY).coerceIn(minCenterY, maxCenterY) - avatarCenterY
+    return OrbitPoint(clampedX, clampedY)
+}
+
+internal fun inputOrbitSlotOffsetsDp(): List<OrbitPoint> =
+    INPUT_ORBIT_SLOTS.map { OrbitPoint(it.offsetX.value, it.offsetY.value) }
+
+internal fun settleAttachmentCoords(
+    offsetX: Float,
+    offsetY: Float,
+    fallbackX: Float,
+    fallbackY: Float,
+    avatarCenterX: Float,
+    avatarCenterY: Float,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    cardWidthPx: Float,
+    cardHeightPx: Float,
+    edgePaddingPx: Float,
+    topSafeInsetPx: Float,
+    bottomSafeLimitPx: Float,
+    clearanceRadiusPx: Float,
+): OrbitPoint {
+    val distance = sqrt(offsetX * offsetX + offsetY * offsetY)
+    val fallbackDist = sqrt(fallbackX * fallbackX + fallbackY * fallbackY)
+    val adjusted = if (distance < clearanceRadiusPx) {
+        val dirX: Float
+        val dirY: Float
+        when {
+            distance > 0.5f -> {
+                dirX = offsetX / distance
+                dirY = offsetY / distance
+            }
+            fallbackDist > 0.5f -> {
+                dirX = fallbackX / fallbackDist
+                dirY = fallbackY / fallbackDist
+            }
+            else -> {
+                dirX = 0f
+                dirY = -1f
+            }
+        }
+        OrbitPoint(dirX * clearanceRadiusPx, dirY * clearanceRadiusPx)
+    } else {
+        OrbitPoint(offsetX, offsetY)
+    }
+
+    val clamped = clampOrbitCoords(
+        offsetX = adjusted.x,
+        offsetY = adjusted.y,
+        avatarCenterX = avatarCenterX,
+        avatarCenterY = avatarCenterY,
+        containerWidthPx = containerWidthPx,
+        containerHeightPx = containerHeightPx,
+        cardWidthPx = cardWidthPx,
+        cardHeightPx = cardHeightPx,
+        edgePaddingPx = edgePaddingPx,
+        topSafeInsetPx = topSafeInsetPx,
+        bottomSafeLimitPx = bottomSafeLimitPx,
+    )
+    if (sqrt(clamped.x * clamped.x + clamped.y * clamped.y) >= clearanceRadiusPx) {
+        return clamped
+    }
+    val horizontalMag = sqrt((clearanceRadiusPx * clearanceRadiusPx - clamped.y * clamped.y).coerceAtLeast(0f))
+    val preferredSide = when {
+        clamped.x > 0.5f -> 1f
+        clamped.x < -0.5f -> -1f
+        fallbackX >= 0f -> 1f
+        else -> -1f
+    }
+    return clampOrbitCoords(
+        offsetX = preferredSide * horizontalMag,
+        offsetY = clamped.y,
+        avatarCenterX = avatarCenterX,
+        avatarCenterY = avatarCenterY,
+        containerWidthPx = containerWidthPx,
+        containerHeightPx = containerHeightPx,
+        cardWidthPx = cardWidthPx,
+        cardHeightPx = cardHeightPx,
+        edgePaddingPx = edgePaddingPx,
+        topSafeInsetPx = topSafeInsetPx,
+        bottomSafeLimitPx = bottomSafeLimitPx,
+    )
+}
+
+private fun settleAttachmentOffset(
+    offset: Offset,
+    fallbackDirection: Offset,
+    avatarCenter: Offset,
+    containerSize: IntSize,
+    cardWidthPx: Float,
+    cardHeightPx: Float,
+    edgePaddingPx: Float,
+    topSafeInsetPx: Float,
+    bottomSafeLimitPx: Float,
+    clearanceRadiusPx: Float,
+): Offset {
+    val point = settleAttachmentCoords(
+        offsetX = offset.x,
+        offsetY = offset.y,
+        fallbackX = fallbackDirection.x,
+        fallbackY = fallbackDirection.y,
+        avatarCenterX = avatarCenter.x,
+        avatarCenterY = avatarCenter.y,
+        containerWidthPx = containerSize.width.toFloat(),
+        containerHeightPx = containerSize.height.toFloat(),
+        cardWidthPx = cardWidthPx,
+        cardHeightPx = cardHeightPx,
+        edgePaddingPx = edgePaddingPx,
+        topSafeInsetPx = topSafeInsetPx,
+        bottomSafeLimitPx = bottomSafeLimitPx,
+        clearanceRadiusPx = clearanceRadiusPx,
+    )
+    return Offset(point.x, point.y)
+}
+
+private fun loadPhotoThumbnail(
+    context: Context,
+    uri: Uri,
+    targetSizePx: Int,
+): ImageBitmap? = runCatching {
+    val source = ImageDecoder.createSource(context.contentResolver, uri)
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val width = info.size.width
+        val height = info.size.height
+        val maxDim = maxOf(width, height)
+        if (maxDim > targetSizePx && maxDim > 0) {
+            val scale = targetSizePx.toFloat() / maxDim
+            val targetWidth = (width * scale).roundToInt().coerceAtLeast(1)
+            val targetHeight = (height * scale).roundToInt().coerceAtLeast(1)
+            decoder.setTargetSize(targetWidth, targetHeight)
+        }
+    }.asImageBitmap()
+}.getOrNull()
+
+private val PHOTO_CARD_SIZE = 54.dp
+private val PHOTO_CORNER_RADIUS = 14.dp
+private val DOCUMENT_CARD_WIDTH = 50.dp
+private val DOCUMENT_CARD_HEIGHT = 64.dp
+private val NOTE_CARD_WIDTH = 82.dp
+private val NOTE_CARD_HEIGHT = 58.dp
+private val NOTE_CORNER_RADIUS = 14.dp
+private val CARD_LAYER_PADDING = 6.dp
+private val AVATAR_CLEARANCE_RADIUS = 72.dp
+private val SURROUND_AVATAR_CLEARANCE_RADIUS = 108.dp
+private val SURROUND_ORBIT_RX = 132.dp
+private val SURROUND_ORBIT_RY = 160.dp
+private val NOTE_EMERGE_START_Y = 56.dp
+private val CONTAINER_EDGE_PADDING = 14.dp
+private val BOB_AMPLITUDE = 3.5.dp
+
+private const val THUMBNAIL_TARGET_PX = 240
+private const val BOB_PERIOD_MS = 3_400
+private const val BOB_FRAME_INTERVAL_MS = 33L
+private const val BOB_MAX_DT_NANOS = 80_000_000L
+private const val BOB_PHASE_STEP_RAD = 1.15f
+private const val SWAY_AMPLITUDE_DEG = 2f
+private const val DRAG_SCALE = 1.08f
+private const val REMOVE_ANIM_MS = 160
+private const val TILT_JITTER_DEG = 4.5f
+private const val MAX_TILT_DEG = 24f
+private const val POSITION_JITTER_X_DP = 7f
+private const val POSITION_JITTER_Y_DP = 6f
+
+private val INPUT_ORBIT_SLOTS = listOf(
+    OrbitSlot(offsetX = (-96).dp, offsetY = (-8).dp, tiltDeg = -16f),
+    OrbitSlot(offsetX = 96.dp, offsetY = (-4).dp, tiltDeg = 13f),
+    OrbitSlot(offsetX = (-64).dp, offsetY = (-84).dp, tiltDeg = 19f),
+    OrbitSlot(offsetX = 68.dp, offsetY = (-80).dp, tiltDeg = -12f),
+    OrbitSlot(offsetX = 0.dp, offsetY = (-116).dp, tiltDeg = 6f),
+    OrbitSlot(offsetX = (-146).dp, offsetY = (-52).dp, tiltDeg = -22f),
+    OrbitSlot(offsetX = 146.dp, offsetY = (-48).dp, tiltDeg = -7f),
+    OrbitSlot(offsetX = (-118).dp, offsetY = (-138).dp, tiltDeg = 15f),
+    OrbitSlot(offsetX = 118.dp, offsetY = (-134).dp, tiltDeg = 21f),
+)

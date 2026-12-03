@@ -18,11 +18,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
@@ -35,6 +37,7 @@ import com.star.schedule.feature.settings.presentation.SettingsSectionTitle
 
 @Composable
 fun NewTimetableRoute(
+    viewModel: NewTimetableViewModel,
     onBack: () -> Unit,
     onManualCreate: () -> Unit,
     onRecognizeScreenshotOrText: () -> Unit,
@@ -43,7 +46,9 @@ fun NewTimetableRoute(
     onSleepDownImport: () -> Unit,
     onFileImport: () -> Unit,
 ) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     NewTimetableScreen(
+        state = state,
         onBack = onBack,
         onManualCreate = onManualCreate,
         onRecognizeScreenshotOrText = onRecognizeScreenshotOrText,
@@ -64,6 +69,7 @@ fun NewTimetableRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewTimetableScreen(
+    state: NewTimetableUiState,
     onBack: () -> Unit,
     onManualCreate: () -> Unit,
     onRecognizeScreenshotOrText: () -> Unit,
@@ -112,18 +118,29 @@ private fun NewTimetableScreen(
 
             SettingsSectionTitle(R.string.new_timetable_section_ai)
             SettingsGroup {
+                val aiDisabledSupport = stringResource(R.string.new_timetable_ai_disabled_support)
                 SettingsListItem(
                     title = stringResource(R.string.new_timetable_ai_recognize_title),
-                    supporting = stringResource(R.string.new_timetable_ai_recognize_support),
-                    onClick = onRecognizeScreenshotOrText,
+                    supporting = if (state.aiImportEnabled) {
+                        stringResource(R.string.new_timetable_ai_recognize_support)
+                    } else {
+                        aiDisabledSupport
+                    },
+                    enabled = state.aiImportEnabled,
+                    onClick = if (state.aiImportEnabled) onRecognizeScreenshotOrText else null,
                     shapeIndex = 0,
                     shapeCount = 2,
                     leading = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
                 )
                 SettingsListItem(
                     title = stringResource(R.string.new_timetable_ai_web_title),
-                    supporting = stringResource(R.string.new_timetable_ai_web_support),
-                    onClick = onImportFromWebsite,
+                    supporting = if (state.aiImportEnabled) {
+                        stringResource(R.string.new_timetable_ai_web_support)
+                    } else {
+                        aiDisabledSupport
+                    },
+                    enabled = state.aiImportEnabled,
+                    onClick = if (state.aiImportEnabled) onImportFromWebsite else null,
                     shapeIndex = 1,
                     shapeCount = 2,
                     // 列表项的底色是 surfaceBright，星星的挖空圆必须用同一个颜色。

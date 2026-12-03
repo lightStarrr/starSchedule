@@ -6,8 +6,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.ViewModelProvider
+import com.star.schedule.core.database.DatabaseProvider
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.timetable.presentation.NewTimetableRoute
+import com.star.schedule.feature.timetable.presentation.NewTimetableViewModel
+import com.star.schedule.feature.timetable.presentation.NewTimetableViewModelFactory
 import com.star.schedule.platform.systembar.installEdgeToEdge
 
 /**
@@ -29,6 +33,11 @@ class NewTimetableActivity : ComponentActivity() {
             if (result.resultCode == Activity.RESULT_OK) finish()
         }
 
+    private val aiRecognizeImportLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) finish()
+        }
+
     /** 手动创建成功后同样已经落库并设为当前课表，跟着退出回到课表页。 */
     private val manualCreateLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -37,19 +46,31 @@ class NewTimetableActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DatabaseProvider.init(this)
         installEdgeToEdge()
+
+        val aiDependencies = (application as ScheduleApplication).aiDependencies
+        val viewModel = ViewModelProvider(
+            this,
+            NewTimetableViewModelFactory(aiDependencies.preferenceSource),
+        )[NewTimetableViewModel::class.java]
 
         setContent {
             StarScheduleTheme(dynamicColor = true) {
                 NewTimetableRoute(
+                    viewModel = viewModel,
                     onBack = ::finish,
-                    // TODO(功能): AI 识别、网页导入、文件导入尚未实现，先只提供入口列表。
+                    // TODO(功能): 网页导入、文件导入尚未实现，先只提供入口列表。
                     onManualCreate = {
                         manualCreateLauncher.launch(
                             Intent(this, ManualCreateTimetableActivity::class.java),
                         )
                     },
-                    onRecognizeScreenshotOrText = {},
+                    onRecognizeScreenshotOrText = {
+                        aiRecognizeImportLauncher.launch(
+                            Intent(this, AiRecognizeImportActivity::class.java),
+                        )
+                    },
                     onImportFromWebsite = {},
                     onWakeUpImport = {
                         wakeUpImportLauncher.launch(Intent(this, WakeUpImportActivity::class.java))
