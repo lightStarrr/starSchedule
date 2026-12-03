@@ -1,4 +1,4 @@
-package com.star.schedule.feature.update.presentation
+package com.star.schedule.core.designsystem.component
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
@@ -42,10 +42,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
-private class RollGlyph(val id: Long, val text: String) {
-    val offset = Animatable(0f)
-    val alpha = Animatable(1f)
-    val blur = Animatable(0f)
+private class RollGlyph(
+    val id: Long,
+    val text: String,
+    initialOffset: Float = 0f,
+    initialAlpha: Float = 1f,
+    initialBlur: Float = 0f,
+) {
+    val offset = Animatable(initialOffset)
+    val alpha = Animatable(initialAlpha)
+    val blur = Animatable(initialBlur)
     val shiftX = Animatable(0f)
     val shiftY = Animatable(0f)
     var x by mutableFloatStateOf(0f)
@@ -64,7 +70,7 @@ private class RollState {
 }
 
 @Composable
-internal fun RollingText(
+fun RollingText(
     text: String,
     style: TextStyle,
     color: Color,
@@ -104,7 +110,13 @@ internal fun RollingText(
     val ghosts = remember { mutableStateListOf<GhostGlyph>() }
     val measureStyle = rollStyle.copy(textAlign = textAlign)
 
-    fun newGlyph(glyph: String) = RollGlyph(state.nextId++, glyph)
+    fun newGlyph(glyph: String, hiddenForEnter: Boolean = false) = RollGlyph(
+        id = state.nextId++,
+        text = glyph,
+        initialOffset = if (hiddenForEnter) 1f else 0f,
+        initialAlpha = if (hiddenForEnter) 0f else 1f,
+        initialBlur = if (hiddenForEnter) 1f else 0f,
+    )
 
     suspend fun RollGlyph.enter(delayMillis: Long) {
         offset.snapTo(1f)
@@ -248,7 +260,7 @@ internal fun RollingText(
                 val glyph = if (oldI != null) {
                     oldList[oldI]
                 } else {
-                    newGlyph(g).also(entering::add)
+                    newGlyph(g, hiddenForEnter = true).also(entering::add)
                 }
                 glyph.x = box.left
                 glyph.y = box.top

@@ -13,7 +13,9 @@ import androidx.activity.enableEdgeToEdge
  * 参数容易走偏；有的机型还会因为导航栏对比度强制而在栏后盖一层灰，
  * 这里一并关掉，保证首页与二级页的观感一致。
  */
-internal fun ComponentActivity.installEdgeToEdge() {
+internal fun ComponentActivity.installEdgeToEdge(
+    adaptiveStatusBar: Boolean = true,
+) {
     enableEdgeToEdge(
         statusBarStyle = SystemBarStyle.auto(
             lightScrim = Color.TRANSPARENT,
@@ -28,5 +30,7 @@ internal fun ComponentActivity.installEdgeToEdge() {
         // 不关的话，三键导航的机型会在透明导航栏后面再叠一层半透明遮罩。
         window.isNavigationBarContrastEnforced = false
     }
-    installAdaptiveStatusBarAppearance()
+    if (adaptiveStatusBar) {
+        installAdaptiveStatusBarAppearance()
+    }
 }

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.lerp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.star.schedule.core.designsystem.component.RollingText
 import kotlin.math.roundToInt
 
 internal sealed interface UpdatePillContent {

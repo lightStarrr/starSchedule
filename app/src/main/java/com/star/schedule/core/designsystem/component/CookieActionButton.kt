@@ -70,6 +70,7 @@ fun CookieActionButton(
     arrowOffsetX: Dp = 0.dp,
     arrowAlpha: Float = 1f,
     onSettled: () -> Unit = {},
+    backgroundRotationDegrees: Float = 0f,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -177,7 +178,8 @@ fun CookieActionButton(
     }
     val morph = if (loading) settleMorph ?: stepMorph else pressMorph
     val morphProgress = if (loading) step.value.coerceIn(0f, 1f) else press.value
-    val rotation = if (loading) (steps * ROTATE_PER_STEP) % 360f + turn.value else 0f
+    val loadingRotation = if (loading) (steps * ROTATE_PER_STEP) % 360f + turn.value else 0f
+    val rotation = loadingRotation + backgroundRotationDegrees
     val shape = remember(morph, morphProgress, rotation) {
         CookieShape(morph, morphProgress, rotation)
     }

@@ -1,4 +1,4 @@
-package com.star.schedule.feature.update.presentation
+package com.star.schedule.core.designsystem.component
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +16,13 @@ class TextRollPlanTest {
     @Test
     fun `whole change keeps nothing`() {
         assertTrue(plan("检查更新", "正在检查更新…").kept.isEmpty())
+    }
+
+    @Test
+    fun `empty to text keeps nothing and vice versa`() {
+        assertTrue(plan("", "高等数学课表").kept.isEmpty())
+        assertTrue(plan("高等数学课表", "").kept.isEmpty())
+        assertTrue(plan("", "").kept.isEmpty())
     }
 
     @Test

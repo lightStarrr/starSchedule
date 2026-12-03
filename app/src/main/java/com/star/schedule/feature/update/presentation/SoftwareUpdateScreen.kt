@@ -68,6 +68,7 @@ import com.star.schedule.core.designsystem.component.CountdownSnackbar
 import com.star.schedule.core.designsystem.component.MESSAGE_SNACKBAR_TIMEOUT_MILLIS
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
+import com.star.schedule.core.designsystem.component.RollingText
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.update.domain.UpdateDownloadState

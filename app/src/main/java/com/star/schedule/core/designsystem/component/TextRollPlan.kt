@@ -1,4 +1,4 @@
-package com.star.schedule.feature.update.presentation
+package com.star.schedule.core.designsystem.component
 
 // kept: (旧索引, 新索引)，两列都严格递增
 internal data class TextRollPlan(val kept: List<Pair<Int, Int>>)
