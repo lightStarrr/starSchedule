@@ -102,7 +102,7 @@ fun OrbitingQuestionControls(
         }
     }
 
-    val activeQuestion = renderedQuestion ?: return
+    val activeQuestion = pendingQuestion ?: renderedQuestion ?: return
     val isInteractive = pendingQuestion != null
     val request = activeQuestion.request
     val darkTheme = isSystemInDarkTheme()
@@ -149,7 +149,7 @@ fun OrbitingQuestionControls(
                 .fillMaxWidth()
                 .widthIn(max = QUESTION_CONTROLS_MAX_WIDTH)
                 .graphicsLayer {
-                    val p = exitProgress.value.coerceIn(0f, 1f)
+                    val p = if (isInteractive) 1f else exitProgress.value.coerceIn(0f, 1f)
                     alpha = p
                     translationY = -exitOffsetPx * (1f - p)
                     val s = EXIT_END_SCALE + (1f - EXIT_END_SCALE) * p

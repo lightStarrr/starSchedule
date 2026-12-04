@@ -1,7 +1,9 @@
 package com.star.schedule.feature.importing.ai.presentation.components
 
 import android.content.Context
+import android.graphics.BlurMaskFilter
 import android.graphics.ImageDecoder
+import android.graphics.Paint as AndroidPaint
 import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
@@ -51,14 +53,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
@@ -546,6 +549,7 @@ private fun FloatingAttachmentCard(
         }
     }
 
+    var lastAnimatedOrbitMode by remember { mutableStateOf(orbitMode) }
     val surroundIndexKey = if (orbitMode == FloatingOrbitMode.Surround) orbitIndex else -1
     val surroundCountKey = if (orbitMode == FloatingOrbitMode.Surround) orbitTotalCount else -1
     val surroundFocusedKey = if (orbitMode == FloatingOrbitMode.Surround) isFocused else false
@@ -562,6 +566,8 @@ private fun FloatingAttachmentCard(
         surroundAvatarYKey,
     ) {
         val isFirstRun = !hasInitialized
+        val modeChanged = lastAnimatedOrbitMode != orbitMode
+        lastAnimatedOrbitMode = orbitMode
         hasInitialized = true
         isModeAnimating = true
         try {
@@ -589,7 +595,7 @@ private fun FloatingAttachmentCard(
                 }
             } else {
                 enterProgress.snapTo(1f)
-                if (!isFocused && currentOrbitIndex > 0) {
+                if (modeChanged && !isFocused && currentOrbitIndex > 0) {
                     delay(currentOrbitIndex * 18L)
                 }
                 position.animateTo(
@@ -872,31 +878,40 @@ private fun FloatingAttachmentCard(
             }
             Box(
                 modifier = Modifier
-                    .align(badgeAlignment)
-                    .padding(1.dp)
-                    .size(18.dp)
-                    .graphicsLayer {
-                        scaleX = badgeScale
-                        scaleY = badgeScale
-                        alpha = badgeScale.coerceIn(0f, 1f)
-                    }
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        shape = CircleShape,
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        shape = CircleShape,
+                    .align(Alignment.Center)
+                    .size(
+                        width = cardWidthDp + BADGE_CONTAINER_OVERHANG * 2,
+                        height = cardHeightDp + BADGE_CONTAINER_OVERHANG * 2,
                     ),
-                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(12.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .align(badgeAlignment)
+                        .padding(1.dp)
+                        .size(18.dp)
+                        .graphicsLayer {
+                            scaleX = badgeScale
+                            scaleY = badgeScale
+                            alpha = badgeScale.coerceIn(0f, 1f)
+                        }
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = CircleShape,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            shape = CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
         }
     }
@@ -911,20 +926,12 @@ private fun PhotoThumbnailSheet(
     val darkTheme = isSystemInDarkTheme()
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val borderColor = MaterialTheme.colorScheme.surfaceBright
-    val shadowNearColor = Color.Black.copy(
+    val shadowColor = Color.Black.copy(
         alpha = when {
-            darkTheme && elevated -> 0.36f
-            darkTheme -> 0.24f
-            elevated -> 0.16f
-            else -> 0.09f
-        },
-    )
-    val shadowFarColor = Color.Black.copy(
-        alpha = when {
-            darkTheme && elevated -> 0.18f
-            darkTheme -> 0.11f
-            elevated -> 0.07f
-            else -> 0.04f
+            darkTheme && elevated -> 0.40f
+            darkTheme -> 0.28f
+            elevated -> 0.18f
+            else -> 0.11f
         },
     )
     val shape = RoundedCornerShape(PHOTO_CORNER_RADIUS)
@@ -933,15 +940,24 @@ private fun PhotoThumbnailSheet(
         modifier = modifier
             .drawWithCache {
                 val r = PHOTO_CORNER_RADIUS.toPx()
-                val corner = CornerRadius(r, r)
-                val shadowNearY = (if (elevated) 3.5.dp else 1.5.dp).toPx()
-                val shadowFarY = (if (elevated) 5.5.dp else 3.dp).toPx()
+                val shadowOffsetY = (if (elevated) 3.5.dp else 2.dp).toPx()
+                val shadowBlurPx = (if (elevated) 7.dp else 4.dp).toPx()
+                val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                    style = AndroidPaint.Style.FILL
+                    color = shadowColor.toArgb()
+                    maskFilter = BlurMaskFilter(shadowBlurPx, BlurMaskFilter.Blur.NORMAL)
+                }
                 onDrawBehind {
-                    withTransform({ translate(left = 0f, top = shadowFarY) }) {
-                        drawRoundRect(color = shadowFarColor, cornerRadius = corner)
-                    }
-                    withTransform({ translate(left = 0f, top = shadowNearY) }) {
-                        drawRoundRect(color = shadowNearColor, cornerRadius = corner)
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f,
+                            shadowOffsetY,
+                            size.width,
+                            size.height + shadowOffsetY,
+                            r,
+                            r,
+                            shadowPaint,
+                        )
                     }
                 }
             }
@@ -982,20 +998,12 @@ private fun MiniTextNoteSheet(
     }
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
     val accentBarColor = MaterialTheme.colorScheme.primary
-    val shadowNearColor = Color.Black.copy(
+    val shadowColor = Color.Black.copy(
         alpha = when {
-            darkTheme && elevated -> 0.34f
-            darkTheme -> 0.22f
-            elevated -> 0.14f
-            else -> 0.08f
-        },
-    )
-    val shadowFarColor = Color.Black.copy(
-        alpha = when {
-            darkTheme && elevated -> 0.18f
-            darkTheme -> 0.10f
-            elevated -> 0.06f
-            else -> 0.035f
+            darkTheme && elevated -> 0.38f
+            darkTheme -> 0.26f
+            elevated -> 0.16f
+            else -> 0.10f
         },
     )
     val shape = RoundedCornerShape(NOTE_CORNER_RADIUS)
@@ -1004,15 +1012,24 @@ private fun MiniTextNoteSheet(
         modifier = modifier
             .drawWithCache {
                 val r = NOTE_CORNER_RADIUS.toPx()
-                val corner = CornerRadius(r, r)
-                val shadowNearY = (if (elevated) 3.5.dp else 1.5.dp).toPx()
-                val shadowFarY = (if (elevated) 5.5.dp else 3.dp).toPx()
+                val shadowOffsetY = (if (elevated) 3.5.dp else 2.dp).toPx()
+                val shadowBlurPx = (if (elevated) 7.dp else 4.dp).toPx()
+                val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                    style = AndroidPaint.Style.FILL
+                    color = shadowColor.toArgb()
+                    maskFilter = BlurMaskFilter(shadowBlurPx, BlurMaskFilter.Blur.NORMAL)
+                }
                 onDrawBehind {
-                    withTransform({ translate(left = 0f, top = shadowFarY) }) {
-                        drawRoundRect(color = shadowFarColor, cornerRadius = corner)
-                    }
-                    withTransform({ translate(left = 0f, top = shadowNearY) }) {
-                        drawRoundRect(color = shadowNearColor, cornerRadius = corner)
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f,
+                            shadowOffsetY,
+                            size.width,
+                            size.height + shadowOffsetY,
+                            r,
+                            r,
+                            shadowPaint,
+                        )
                     }
                 }
             }
@@ -1417,7 +1434,8 @@ private val DOCUMENT_CARD_HEIGHT = 64.dp
 private val NOTE_CARD_WIDTH = 82.dp
 private val NOTE_CARD_HEIGHT = 58.dp
 private val NOTE_CORNER_RADIUS = 14.dp
-private val CARD_LAYER_PADDING = 6.dp
+private val CARD_LAYER_PADDING = 16.dp
+private val BADGE_CONTAINER_OVERHANG = 6.dp
 private val AVATAR_CLEARANCE_RADIUS = 72.dp
 private val SURROUND_AVATAR_CLEARANCE_RADIUS = 108.dp
 private val FOCUS_FRONT_OFFSET_Y = 108.dp

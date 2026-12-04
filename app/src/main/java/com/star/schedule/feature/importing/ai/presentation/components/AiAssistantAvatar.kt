@@ -167,6 +167,9 @@ fun AiAssistantAvatar(
     )
     LaunchedEffect(gazeActive, animationsEnabled, gazeReferenceDistPx) {
         if (!gazeActive) return@LaunchedEffect
+        val initialBlend = gazeBlendState.value.coerceIn(0f, 1f)
+        gazeEyeX = lerp(eyeOffsetXState.value, gazeEyeX, initialBlend)
+        gazeEyeY = lerp(eyeOffsetYState.value, gazeEyeY, initialBlend)
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

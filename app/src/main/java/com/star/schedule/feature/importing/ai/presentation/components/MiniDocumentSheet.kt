@@ -1,5 +1,7 @@
 package com.star.schedule.feature.importing.ai.presentation.components
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +22,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,20 +71,12 @@ fun MiniDocumentSheet(
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(
         alpha = if (darkTheme) 0.55f else 0.7f,
     )
-    val shadowNearColor = Color.Black.copy(
+    val shadowColor = Color.Black.copy(
         alpha = when {
-            darkTheme && elevated -> 0.34f
-            darkTheme -> 0.22f
-            elevated -> 0.14f
-            else -> 0.08f
-        },
-    )
-    val shadowFarColor = Color.Black.copy(
-        alpha = when {
-            darkTheme && elevated -> 0.18f
-            darkTheme -> 0.10f
-            elevated -> 0.06f
-            else -> 0.035f
+            darkTheme && elevated -> 0.38f
+            darkTheme -> 0.26f
+            elevated -> 0.16f
+            else -> 0.10f
         },
     )
 
@@ -93,18 +90,25 @@ fun MiniDocumentSheet(
                 r = cornerPx,
                 f = foldPx,
             )
+            val nativePaperPath = paperPath.asAndroidPath()
             val foldPath = buildFoldTrianglePath(w = size.width, f = foldPx)
             val borderStroke = Stroke(width = 1.dp.toPx())
             val creaseStroke = 1.dp.toPx()
-            val shadowNearY = (if (elevated) 3.5.dp else 1.5.dp).toPx()
-            val shadowFarY = (if (elevated) 5.5.dp else 3.dp).toPx()
+            val shadowOffsetY = (if (elevated) 3.5.dp else 2.dp).toPx()
+            val shadowBlurPx = (if (elevated) 7.dp else 4.dp).toPx()
+            val shadowPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                style = AndroidPaint.Style.FILL
+                color = shadowColor.toArgb()
+                maskFilter = BlurMaskFilter(shadowBlurPx, BlurMaskFilter.Blur.NORMAL)
+            }
 
             onDrawBehind {
-                withTransform({ translate(left = 0f, top = shadowFarY) }) {
-                    drawPath(path = paperPath, color = shadowFarColor)
-                }
-                withTransform({ translate(left = 0f, top = shadowNearY) }) {
-                    drawPath(path = paperPath, color = shadowNearColor)
+                drawIntoCanvas { canvas ->
+                    val nativeCanvas = canvas.nativeCanvas
+                    nativeCanvas.save()
+                    nativeCanvas.translate(0f, shadowOffsetY)
+                    nativeCanvas.drawPath(nativePaperPath, shadowPaint)
+                    nativeCanvas.restore()
                 }
                 drawPath(path = paperPath, color = paperColor)
                 drawDocumentGraphic(
