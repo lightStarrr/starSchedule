@@ -3,9 +3,27 @@ package com.star.schedule.feature.importing.ai.domain.tool
 import com.star.schedule.core.network.ApiJson
 import com.star.schedule.feature.ai.domain.AiToolCall
 import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
+
+/**
+ * 归一化裁剪框在原图中的方位归类，用于生成可读的局部放大进度提示。
+ */
+enum class AiVisualCropRegion {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
 
 /**
  * AI 识别过程中最近一次触发的工具活动状态，供前端展示实时进度提示。
@@ -22,6 +40,8 @@ sealed interface AiImportToolActivity {
         val sourceKind: AiAttachmentSourceKind?,
         val documentKind: AiDocumentKind?,
         val attachmentId: String? = null,
+        val cropBox: AiNormalizedCropBox? = null,
+        val pages: List<Int>? = null,
     ) : AiImportToolActivity
 
     data object ReadingLessonTimeTemplates : AiImportToolActivity
@@ -96,6 +116,8 @@ fun resolveAiImportToolActivity(
             sourceKind = meta?.sourceKind,
             documentKind = meta?.documentKind,
             attachmentId = attachmentId,
+            cropBox = (args?.get("crop_box") as? JsonObject)?.let(::parseAiNormalizedCropBox),
+            pages = (args?.get("pages") as? JsonArray)?.let(::parseVisualPageList),
         )
 
         AiImportToolDefinitions.TOOL_LIST_LESSON_TIME_TEMPLATES ->
@@ -114,6 +136,65 @@ fun resolveAiImportToolActivity(
 
         else -> AiImportToolActivity.Other(toolCall.function.name)
     }
+}
+
+internal fun parseAiNormalizedCropBox(obj: JsonObject): AiNormalizedCropBox? {
+    val x = (obj["x"] as? JsonPrimitive)?.floatOrNull ?: return null
+    val y = (obj["y"] as? JsonPrimitive)?.floatOrNull ?: return null
+    val w = (obj["width"] as? JsonPrimitive)?.floatOrNull ?: return null
+    val h = (obj["height"] as? JsonPrimitive)?.floatOrNull ?: return null
+    if (!x.isFinite() || !y.isFinite() || !w.isFinite() || !h.isFinite()) return null
+    if (x < 0f || y < 0f || w < MIN_VISUAL_CROP_SIZE || h < MIN_VISUAL_CROP_SIZE) return null
+    if (x >= 1f || y >= 1f) return null
+    val clampedW = minOf(w, 1f - x)
+    val clampedH = minOf(h, 1f - y)
+    if (clampedW < MIN_VISUAL_CROP_SIZE || clampedH < MIN_VISUAL_CROP_SIZE) return null
+    return AiNormalizedCropBox(x = x, y = y, width = clampedW, height = clampedH)
+}
+
+fun resolveAiVisualCropRegion(cropBox: AiNormalizedCropBox): AiVisualCropRegion {
+    val centerX = cropBox.x + cropBox.width / 2f
+    val centerY = cropBox.y + cropBox.height / 2f
+    val col = when {
+        cropBox.width >= FULL_SPAN_THRESHOLD -> 1
+        centerX < LEFT_REGION_BOUNDARY -> 0
+        centerX > RIGHT_REGION_BOUNDARY -> 2
+        else -> 1
+    }
+    val row = when {
+        cropBox.height >= FULL_SPAN_THRESHOLD -> 1
+        centerY < TOP_REGION_BOUNDARY -> 0
+        centerY > BOTTOM_REGION_BOUNDARY -> 2
+        else -> 1
+    }
+    return when (row) {
+        0 -> when (col) {
+            0 -> AiVisualCropRegion.TopLeft
+            2 -> AiVisualCropRegion.TopRight
+            else -> AiVisualCropRegion.Top
+        }
+        2 -> when (col) {
+            0 -> AiVisualCropRegion.BottomLeft
+            2 -> AiVisualCropRegion.BottomRight
+            else -> AiVisualCropRegion.Bottom
+        }
+        else -> when (col) {
+            0 -> AiVisualCropRegion.Left
+            2 -> AiVisualCropRegion.Right
+            else -> AiVisualCropRegion.Center
+        }
+    }
+}
+
+private fun parseVisualPageList(arr: JsonArray): List<Int>? {
+    if (arr.isEmpty() || arr.size > MAX_ACTIVITY_VISUAL_PAGES) return null
+    val pages = ArrayList<Int>(arr.size)
+    for (item in arr) {
+        val page = (item as? JsonPrimitive)?.intOrNull ?: return null
+        if (page < 1) return null
+        pages += page
+    }
+    return pages
 }
 
 private fun parseArgumentsObject(argumentsJson: String): JsonObject? =
@@ -138,3 +219,10 @@ private fun AiDocumentKind.defaultExtension(): String = when (this) {
 private const val DEFAULT_SHORT_NAME_HEAD_CHARS = 3
 private const val DEFAULT_SHORT_NAME_TAIL_CHARS = 3
 private const val MAX_EXTENSION_LENGTH = 10
+internal const val MIN_VISUAL_CROP_SIZE = 0.05f
+private const val MAX_ACTIVITY_VISUAL_PAGES = 5
+private const val FULL_SPAN_THRESHOLD = 0.78f
+private const val LEFT_REGION_BOUNDARY = 0.40f
+private const val RIGHT_REGION_BOUNDARY = 0.60f
+private const val TOP_REGION_BOUNDARY = 0.38f
+private const val BOTTOM_REGION_BOUNDARY = 0.62f

@@ -87,7 +87,7 @@ class AiImportToolActivityTest {
                 id = "c2",
                 function = AiToolCallFunction(
                     name = AiImportToolDefinitions.TOOL_INSPECT_VISUAL_PAGES,
-                    arguments = """{"attachment_id":"att_2","pages":[1]}""",
+                    arguments = """{"attachment_id":"att_2","pages":[1],"crop_box":{"x":0.1,"y":0.2,"width":0.5,"height":0.3}}""",
                 ),
             ),
             attachmentsById = attachments,
@@ -98,6 +98,8 @@ class AiImportToolActivityTest {
                 sourceKind = AiAttachmentSourceKind.Pdf,
                 documentKind = AiDocumentKind.Pdf,
                 attachmentId = "att_2",
+                cropBox = AiNormalizedCropBox(x = 0.1f, y = 0.2f, width = 0.5f, height = 0.3f),
+                pages = listOf(1),
             ),
             inspectPdf,
         )
@@ -149,5 +151,34 @@ class AiImportToolActivityTest {
             attachmentsById = attachments,
         )
         assertEquals(AiImportToolActivity.SubmittingTimetable, submit)
+    }
+
+    @Test
+    fun `classifies normalized crop boxes into expected visual regions`() {
+        // 全宽横条只按纵向中心判定为上方/下方，不误判成左右侧
+        assertEquals(
+            AiVisualCropRegion.Top,
+            resolveAiVisualCropRegion(AiNormalizedCropBox(x = 0f, y = 0.12f, width = 1f, height = 0.28f)),
+        )
+        assertEquals(
+            AiVisualCropRegion.Bottom,
+            resolveAiVisualCropRegion(AiNormalizedCropBox(x = 0.05f, y = 0.72f, width = 0.88f, height = 0.22f)),
+        )
+        assertEquals(
+            AiVisualCropRegion.TopLeft,
+            resolveAiVisualCropRegion(AiNormalizedCropBox(x = 0.05f, y = 0.08f, width = 0.40f, height = 0.28f)),
+        )
+        assertEquals(
+            AiVisualCropRegion.Right,
+            resolveAiVisualCropRegion(AiNormalizedCropBox(x = 0.45f, y = 0.36f, width = 0.50f, height = 0.28f)),
+        )
+        assertEquals(
+            AiVisualCropRegion.BottomRight,
+            resolveAiVisualCropRegion(AiNormalizedCropBox(x = 0.55f, y = 0.68f, width = 0.40f, height = 0.24f)),
+        )
+        assertEquals(
+            AiVisualCropRegion.Center,
+            resolveAiVisualCropRegion(AiNormalizedCropBox(x = 0.20f, y = 0.35f, width = 0.60f, height = 0.30f)),
+        )
     }
 }

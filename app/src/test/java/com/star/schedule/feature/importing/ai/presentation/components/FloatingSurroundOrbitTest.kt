@@ -1,6 +1,7 @@
 package com.star.schedule.feature.importing.ai.presentation.components
 
 import androidx.compose.ui.geometry.Offset
+import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
 import kotlin.math.abs
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
@@ -288,5 +289,75 @@ class FloatingSurroundOrbitTest {
         )
         assertTrue(topLeft.x < 0f && topLeft.y < 0f)
         assertTrue(abs(topLeft.x) <= 22f && abs(topLeft.y) <= 14f)
+    }
+
+    @Test
+    fun `photo viewport rect matches center crop when uncropped and pans and zooms without distortion when cropped`() {
+        val portraitUncropped = computePhotoViewportRect(
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            viewportAspect = 1f,
+            cropBox = null,
+        )
+        assertEquals(1f, portraitUncropped.zoomFactor, 0.001f)
+        assertEquals(0f, portraitUncropped.normX, 0.001f)
+        assertEquals(1f, portraitUncropped.normWidth, 0.001f)
+        assertEquals(0.45f, portraitUncropped.normHeight, 0.001f)
+        assertEquals(0.275f, portraitUncropped.normY, 0.001f)
+
+        // 全宽横条裁剪（如 x=0, y=0.24, w=1.0, h=0.28）仍产生明显放大并聚焦在对应纵向位置
+        val wideStripCrop = computePhotoViewportRect(
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            viewportAspect = 1f,
+            cropBox = AiNormalizedCropBox(x = 0f, y = 0.24f, width = 1f, height = 0.28f),
+        )
+        assertTrue("zoom=${wideStripCrop.zoomFactor}", wideStripCrop.zoomFactor >= 1.65f)
+        val stripAspect = (wideStripCrop.normWidth * 1080f) / (wideStripCrop.normHeight * 2400f)
+        assertEquals(1f, stripAspect, 0.002f)
+        val stripCenterY = wideStripCrop.normY + wideStripCrop.normHeight / 2f
+        assertEquals(0.38f, stripCenterY, 0.02f)
+
+        // 边角小框裁剪不越界且保持方形采样比例
+        val cornerCrop = computePhotoViewportRect(
+            bitmapWidth = 1080,
+            bitmapHeight = 2400,
+            viewportAspect = 1f,
+            cropBox = AiNormalizedCropBox(x = 0.72f, y = 0.82f, width = 0.28f, height = 0.18f),
+        )
+        assertTrue(cornerCrop.zoomFactor in 1.65f..3.20f)
+        assertTrue(cornerCrop.normX >= 0f && cornerCrop.normX + cornerCrop.normWidth <= 1.0001f)
+        assertTrue(cornerCrop.normY >= 0f && cornerCrop.normY + cornerCrop.normHeight <= 1.0001f)
+        val cornerAspect = (cornerCrop.normWidth * 1080f) / (cornerCrop.normHeight * 2400f)
+        assertEquals(1f, cornerAspect, 0.002f)
+    }
+
+    @Test
+    fun `focused crop gaze offset scans across card following crop center`() {
+        val base = Offset(0f, 300f)
+        assertEquals(
+            base,
+            computeFocusedCropGazeOffset(
+                baseCardOffset = base,
+                cropBox = null,
+                scanSpanXPx = 200f,
+                scanSpanYPx = 80f,
+            ),
+        )
+
+        val leftTop = computeFocusedCropGazeOffset(
+            baseCardOffset = base,
+            cropBox = AiNormalizedCropBox(x = 0.05f, y = 0.10f, width = 0.30f, height = 0.20f),
+            scanSpanXPx = 200f,
+            scanSpanYPx = 80f,
+        )
+        val rightBottom = computeFocusedCropGazeOffset(
+            baseCardOffset = base,
+            cropBox = AiNormalizedCropBox(x = 0.65f, y = 0.70f, width = 0.30f, height = 0.20f),
+            scanSpanXPx = 200f,
+            scanSpanYPx = 80f,
+        )
+        assertTrue(leftTop.x < 0f && leftTop.y < base.y)
+        assertTrue(rightBottom.x > 0f && rightBottom.y > base.y)
     }
 }

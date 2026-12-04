@@ -12,7 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -56,15 +56,21 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -72,6 +78,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -84,6 +91,8 @@ import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
 import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentBadge
 import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentShortTitle
+import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -266,6 +275,8 @@ fun FloatingAttachmentOrbitOverlay(
     onRemoveItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
     focusedItemId: Long? = null,
+    focusedCropBox: AiNormalizedCropBox? = null,
+    isFocusedVisualInspect: Boolean = false,
     avoidBottomArea: Boolean = false,
     onRegisterItemOffsetProvider: ((itemId: Long, provider: (() -> Offset)?) -> Unit)? = null,
 ) {
@@ -342,6 +353,8 @@ fun FloatingAttachmentOrbitOverlay(
                     orbitTotalCount = layoutTotalCount,
                     orbitMode = orbitMode,
                     isFocused = isFocused,
+                    activeCropBox = if (isFocused) focusedCropBox else null,
+                    isFocusedVisualInspect = isFocused && isFocusedVisualInspect,
                     useArcLayout = useArcLayout,
                     avatarCenterProvider = avatarCenterProvider,
                     targetAvatarCenter = targetAvatarCenter,
@@ -372,6 +385,8 @@ private fun FloatingAttachmentCard(
     orbitTotalCount: Int,
     orbitMode: FloatingOrbitMode,
     isFocused: Boolean,
+    activeCropBox: AiNormalizedCropBox?,
+    isFocusedVisualInspect: Boolean,
     useArcLayout: Boolean,
     avatarCenterProvider: () -> Offset,
     targetAvatarCenter: Offset,
@@ -441,6 +456,24 @@ private fun FloatingAttachmentCard(
         }
         value = withContext(Dispatchers.IO) {
             loadPhotoThumbnail(context = context, uri = item.uri, targetSizePx = THUMBNAIL_TARGET_PX)
+        }
+    }
+    val detailBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        item.uri,
+        item is FloatingAttachmentItem.Photo,
+        isFocused,
+    ) {
+        if (item !is FloatingAttachmentItem.Photo || !isFocused) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            loadPhotoThumbnail(
+                context = context,
+                uri = item.uri,
+                targetSizePx = THUMBNAIL_DETAIL_TARGET_PX,
+            )
         }
     }
 
@@ -676,10 +709,15 @@ private fun FloatingAttachmentCard(
         },
         label = "floating_attachment_drag_scale",
     )
+    val targetFocusScale = when {
+        isFocused && item is FloatingAttachmentItem.Photo && activeCropBox != null -> FOCUS_CROP_PHOTO_SCALE
+        isFocused -> FOCUS_CARD_SCALE
+        else -> 1f
+    }
     val focusScaleState = animateFloatAsState(
-        targetValue = if (isFocused) FOCUS_CARD_SCALE else 1f,
+        targetValue = targetFocusScale,
         animationSpec = if (animationsEnabled) {
-            spring(dampingRatio = 0.74f, stiffness = 320f)
+            spring(dampingRatio = 0.76f, stiffness = 300f)
         } else {
             snap()
         },
@@ -804,13 +842,22 @@ private fun FloatingAttachmentCard(
             )
             // 将整张卡片（含柔影与删除徽章）缓存为离屏 GPU 纹理，避免连续微旋转逐帧重光栅化矢量路径与触发图集冲洗。
             .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
+                val layerAlpha = enterProgress.value.coerceIn(0f, 1f) * exitProgress.value.coerceIn(0f, 1f)
+                compositingStrategy = if (isFocused && layerAlpha >= 0.999f) {
+                    CompositingStrategy.Auto
+                } else {
+                    CompositingStrategy.Offscreen
+                }
                 val phaseActive = currentAnimationsEnabled && !isDragging && !isRemoving
                 val bobOffsetPx: Float
                 val swayDeg: Float
                 if (phaseActive) {
                     val shiftedPhase = bobPhaseProvider() + item.slotIndex * BOB_PHASE_STEP_RAD
-                    val motionFactor = if (isFocused) 0.4f else 1f
+                    val motionFactor = when {
+                        isFocused && activeCropBox != null -> 0.18f
+                        isFocused -> 0.4f
+                        else -> 1f
+                    }
                     bobOffsetPx = sin(shiftedPhase) * bobAmplitudePx * motionFactor
                     swayDeg = cos(shiftedPhase) * SWAY_AMPLITUDE_DEG * motionFactor
                 } else {
@@ -825,7 +872,7 @@ private fun FloatingAttachmentCard(
                 scaleX = combinedScale
                 scaleY = combinedScale
                 rotationZ = cardTiltState.value + swayDeg
-                alpha = enterProgress.value.coerceIn(0f, 1f) * exitProgress.value.coerceIn(0f, 1f)
+                alpha = layerAlpha
             }
             .semantics {
                 contentDescription = itemDescription
@@ -838,8 +885,9 @@ private fun FloatingAttachmentCard(
         when (item) {
             is FloatingAttachmentItem.Photo -> {
                 PhotoThumbnailSheet(
-                    thumbnail = thumbnail,
+                    thumbnail = detailBitmap ?: thumbnail,
                     elevated = cardElevated,
+                    cropBox = activeCropBox,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(PHOTO_CARD_SIZE),
@@ -852,6 +900,7 @@ private fun FloatingAttachmentCard(
                     badge = item.badge,
                     title = item.displayName,
                     elevated = cardElevated,
+                    visualInspectActive = isFocusedVisualInspect,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(width = DOCUMENT_CARD_WIDTH, height = DOCUMENT_CARD_HEIGHT),
@@ -922,10 +971,22 @@ private fun PhotoThumbnailSheet(
     thumbnail: ImageBitmap?,
     elevated: Boolean,
     modifier: Modifier = Modifier,
+    cropBox: AiNormalizedCropBox? = null,
 ) {
+    val animationsEnabled = rememberAnimationsEnabled()
     val darkTheme = isSystemInDarkTheme()
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val borderColor = MaterialTheme.colorScheme.surfaceBright
+    val borderColor = if (cropBox != null) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceBright
+    }
+    val reticleAccentColor = MaterialTheme.colorScheme.primary
+    val reticleHaloColor = if (darkTheme) {
+        Color.Black.copy(alpha = 0.52f)
+    } else {
+        Color.White.copy(alpha = 0.85f)
+    }
     val shadowColor = Color.Black.copy(
         alpha = when {
             darkTheme && elevated -> 0.40f
@@ -935,6 +996,60 @@ private fun PhotoThumbnailSheet(
         },
     )
     val shape = RoundedCornerShape(PHOTO_CORNER_RADIUS)
+
+    val viewportTopLeft = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val viewportSize = remember { Animatable(Offset(1f, 1f), Offset.VectorConverter) }
+    val zoomFactorAnim = remember { Animatable(1f) }
+    val cropReveal = remember { Animatable(0f) }
+    val reticlePulse = remember { Animatable(0f) }
+    var hasSeededViewport by remember { mutableStateOf(false) }
+
+    val hasBitmap = thumbnail != null
+    val currentBitmap by rememberUpdatedState(thumbnail)
+
+    LaunchedEffect(cropBox, hasBitmap, animationsEnabled) {
+        val bmp = currentBitmap ?: return@LaunchedEffect
+        val target = computePhotoViewportRect(
+            bitmapWidth = bmp.width,
+            bitmapHeight = bmp.height,
+            viewportAspect = 1f,
+            cropBox = cropBox,
+        )
+        val targetTopLeft = Offset(target.normX, target.normY)
+        val targetSize = Offset(target.normWidth, target.normHeight)
+        val targetReveal = if (cropBox != null) 1f else 0f
+
+        if (!animationsEnabled || !hasSeededViewport) {
+            hasSeededViewport = true
+            viewportTopLeft.snapTo(targetTopLeft)
+            viewportSize.snapTo(targetSize)
+            zoomFactorAnim.snapTo(target.zoomFactor)
+            cropReveal.snapTo(targetReveal)
+            reticlePulse.snapTo(0f)
+            return@LaunchedEffect
+        }
+
+        val panZoomSpec = spring<Offset>(dampingRatio = 0.80f, stiffness = 280f)
+        val floatZoomSpec = spring<Float>(dampingRatio = 0.80f, stiffness = 280f)
+        val revealSpec = spring<Float>(dampingRatio = 0.82f, stiffness = 340f)
+        coroutineScope {
+            launch { viewportTopLeft.animateTo(targetTopLeft, panZoomSpec) }
+            launch { viewportSize.animateTo(targetSize, panZoomSpec) }
+            launch { zoomFactorAnim.animateTo(target.zoomFactor, floatZoomSpec) }
+            launch { cropReveal.animateTo(targetReveal, revealSpec) }
+            if (cropBox != null) {
+                launch {
+                    reticlePulse.snapTo(1f)
+                    reticlePulse.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f),
+                    )
+                }
+            } else {
+                launch { reticlePulse.snapTo(0f) }
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -963,16 +1078,90 @@ private fun PhotoThumbnailSheet(
             }
             .clip(shape)
             .background(containerColor)
-            .border(width = 2.dp, color = borderColor, shape = shape),
+            .border(width = if (cropBox != null) 1.75.dp else 2.dp, color = borderColor, shape = shape),
         contentAlignment = Alignment.Center,
     ) {
         if (thumbnail != null) {
-            Image(
-                bitmap = thumbnail,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val reticlePath = remember { Path() }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val bmpW = thumbnail.width.toFloat().coerceAtLeast(1f)
+                val bmpH = thumbnail.height.toFloat().coerceAtLeast(1f)
+                val topLeft = if (hasSeededViewport) {
+                    viewportTopLeft.value
+                } else {
+                    val initial = computePhotoViewportRect(thumbnail.width, thumbnail.height, 1f, cropBox)
+                    Offset(initial.normX, initial.normY)
+                }
+                val winSize = if (hasSeededViewport) {
+                    viewportSize.value
+                } else {
+                    val initial = computePhotoViewportRect(thumbnail.width, thumbnail.height, 1f, cropBox)
+                    Offset(initial.normWidth, initial.normHeight)
+                }
+
+                val srcW = (winSize.x.coerceIn(0.05f, 1f) * bmpW).coerceAtLeast(1f)
+                val srcH = (winSize.y.coerceIn(0.05f, 1f) * bmpH).coerceAtLeast(1f)
+                val srcLeft = (topLeft.x * bmpW).coerceIn(0f, (bmpW - srcW).coerceAtLeast(0f))
+                val srcTop = (topLeft.y * bmpH).coerceIn(0f, (bmpH - srcH).coerceAtLeast(0f))
+                val scaleX = size.width / srcW
+                val scaleY = size.height / srcH
+
+                withTransform({
+                    scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset.Zero)
+                    translate(left = -srcLeft, top = -srcTop)
+                }) {
+                    drawImage(
+                        image = thumbnail,
+                        filterQuality = FilterQuality.Medium,
+                    )
+                }
+
+                val reveal = cropReveal.value.coerceIn(0f, 1f)
+                if (reveal > 0.01f) {
+                    drawPhotoViewfinderReticle(
+                        path = reticlePath,
+                        reveal = reveal,
+                        pulse = reticlePulse.value.coerceIn(0f, 1f),
+                        accentColor = reticleAccentColor,
+                        haloColor = reticleHaloColor,
+                    )
+                }
+            }
+
+            val badgeVisibility = cropReveal.value.coerceIn(0f, 1f)
+            if (badgeVisibility > 0.02f) {
+                val zoomLabel = String.format(Locale.US, "%.1f×", zoomFactorAnim.value.coerceAtLeast(1f))
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.5.dp)
+                        .graphicsLayer {
+                            val s = 0.82f + 0.18f * badgeVisibility
+                            scaleX = s
+                            scaleY = s
+                            alpha = badgeVisibility
+                        }
+                        .background(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                            shape = CircleShape,
+                        )
+                        .border(
+                            width = 0.75.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                            shape = CircleShape,
+                        )
+                        .padding(horizontal = 3.5.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = zoomLabel,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontSize = 7.sp,
+                        lineHeight = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
         } else {
             Icon(
                 imageVector = Icons.Rounded.Image,
@@ -982,6 +1171,129 @@ private fun PhotoThumbnailSheet(
             )
         }
     }
+}
+
+private fun DrawScope.drawPhotoViewfinderReticle(
+    path: Path,
+    reveal: Float,
+    pulse: Float,
+    accentColor: Color,
+    haloColor: Color,
+) {
+    val baseInset = 4.5.dp.toPx()
+    val inset = (baseInset * (1f - 0.22f * pulse)).coerceAtLeast(2.dp.toPx())
+    val left = inset
+    val top = inset
+    val right = (size.width - inset).coerceAtLeast(left + 4f)
+    val bottom = (size.height - inset).coerceAtLeast(top + 4f)
+    val arm = 8.dp.toPx().coerceAtMost((right - left) * 0.32f)
+
+    path.rewind()
+    path.moveTo(left, top + arm)
+    path.lineTo(left, top)
+    path.lineTo(left + arm, top)
+
+    path.moveTo(right - arm, top)
+    path.lineTo(right, top)
+    path.lineTo(right, top + arm)
+
+    path.moveTo(right, bottom - arm)
+    path.lineTo(right, bottom)
+    path.lineTo(right - arm, bottom)
+
+    path.moveTo(left + arm, bottom)
+    path.lineTo(left, bottom)
+    path.lineTo(left, bottom - arm)
+
+    drawPath(
+        path = path,
+        color = haloColor.copy(alpha = haloColor.alpha * reveal),
+        style = Stroke(
+            width = 2.8.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        ),
+    )
+    drawPath(
+        path = path,
+        color = accentColor.copy(alpha = reveal),
+        style = Stroke(
+            width = 1.5.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        ),
+    )
+}
+
+internal data class PhotoViewportRect(
+    val normX: Float,
+    val normY: Float,
+    val normWidth: Float,
+    val normHeight: Float,
+    val zoomFactor: Float,
+)
+
+/**
+ * 计算照片卡片在全图居中裁切（[cropBox] 为空）与局部微距推拉（[cropBox] 非空）下的归一化采样窗口。
+ * 保持窗口像素宽高比恒等于 [viewportAspect]，消除切换缩放时的拉伸形变与初帧跳变。
+ */
+internal fun computePhotoViewportRect(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    viewportAspect: Float,
+    cropBox: AiNormalizedCropBox?,
+): PhotoViewportRect {
+    if (bitmapWidth <= 0 || bitmapHeight <= 0 || viewportAspect <= 0f || !viewportAspect.isFinite()) {
+        return PhotoViewportRect(0f, 0f, 1f, 1f, 1f)
+    }
+    val bmpW = bitmapWidth.toFloat()
+    val bmpH = bitmapHeight.toFloat()
+    val srcAspect = bmpW / bmpH
+    val baseW: Float
+    val baseH: Float
+    if (srcAspect > viewportAspect) {
+        baseH = bmpH
+        baseW = (baseH * viewportAspect).coerceAtMost(bmpW)
+    } else {
+        baseW = bmpW
+        baseH = (baseW / viewportAspect).coerceAtMost(bmpH)
+    }
+
+    if (cropBox == null) {
+        val normW = (baseW / bmpW).coerceIn(0.01f, 1f)
+        val normH = (baseH / bmpH).coerceIn(0.01f, 1f)
+        val normX = ((1f - normW) / 2f).coerceIn(0f, 1f - normW)
+        val normY = ((1f - normH) / 2f).coerceIn(0f, 1f - normH)
+        return PhotoViewportRect(
+            normX = normX,
+            normY = normY,
+            normWidth = normW,
+            normHeight = normH,
+            zoomFactor = 1f,
+        )
+    }
+
+    val paddedW = (cropBox.width * bmpW * CROP_BREATHING_PADDING).coerceAtLeast(1f)
+    val paddedH = (cropBox.height * bmpH * CROP_BREATHING_PADDING).coerceAtLeast(1f)
+    val zoomFromW = baseW / paddedW
+    val zoomFromH = baseH / paddedH
+    val rawZoom = maxOf(minOf(zoomFromW, zoomFromH), maxOf(zoomFromW, zoomFromH) * 0.85f)
+    val zoom = rawZoom.coerceIn(MIN_ACTIVE_CROP_ZOOM, MAX_ACTIVE_CROP_ZOOM)
+
+    val viewW = (baseW / zoom).coerceIn(1f, bmpW)
+    val viewH = (baseH / zoom).coerceIn(1f, bmpH)
+    val centerX = (cropBox.x + cropBox.width / 2f).coerceIn(0f, 1f) * bmpW
+    val centerY = (cropBox.y + cropBox.height / 2f).coerceIn(0f, 1f) * bmpH
+    val sx = (centerX - viewW / 2f).coerceIn(0f, (bmpW - viewW).coerceAtLeast(0f))
+    val sy = (centerY - viewH / 2f).coerceIn(0f, (bmpH - viewH).coerceAtLeast(0f))
+
+    return PhotoViewportRect(
+        normX = (sx / bmpW).coerceIn(0f, 1f),
+        normY = (sy / bmpH).coerceIn(0f, 1f),
+        normWidth = (viewW / bmpW).coerceIn(0.01f, 1f),
+        normHeight = (viewH / bmpH).coerceIn(0.01f, 1f),
+        zoomFactor = zoom,
+    )
 }
 
 @Composable
@@ -1446,6 +1758,7 @@ private val CONTAINER_EDGE_PADDING = 14.dp
 private val BOB_AMPLITUDE = 3.5.dp
 
 private const val THUMBNAIL_TARGET_PX = 240
+private const val THUMBNAIL_DETAIL_TARGET_PX = 960
 private const val BOB_PERIOD_MS = 3_400
 private const val BOB_FRAME_INTERVAL_MS = 33L
 private const val BOB_MAX_DT_NANOS = 80_000_000L
@@ -1453,7 +1766,11 @@ private const val BOB_PHASE_STEP_RAD = 1.15f
 private const val SWAY_AMPLITUDE_DEG = 2f
 private const val DRAG_SCALE = 1.08f
 private const val FOCUS_CARD_SCALE = 1.20f
+private const val FOCUS_CROP_PHOTO_SCALE = 1.42f
 private const val FOCUSED_CARD_Z_INDEX = 1000f
+private const val CROP_BREATHING_PADDING = 1.08f
+private const val MIN_ACTIVE_CROP_ZOOM = 1.65f
+private const val MAX_ACTIVE_CROP_ZOOM = 3.20f
 private const val REMOVE_ANIM_MS = 160
 private const val TILT_JITTER_DEG = 4.5f
 private const val MAX_TILT_DEG = 24f

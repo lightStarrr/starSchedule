@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
+import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
@@ -86,6 +87,7 @@ fun AiAssistantAvatar(
     onClick: (() -> Unit)? = null,
     gazeTargetOffsetProvider: (() -> Offset?)? = null,
     gazeActive: Boolean = false,
+    inspectingDetail: Boolean = false,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val coroutineScope = rememberCoroutineScope()
@@ -136,10 +138,10 @@ fun AiAssistantAvatar(
         AiAssistantExpression.LookDown -> EYE_SHIFT_Y
         else -> 0f
     }
-    val targetEyeHeight = if (effectiveExpression == AiAssistantExpression.Blink) {
-        EYE_BLINK_HEIGHT
-    } else {
-        EYE_DEFAULT_HEIGHT
+    val targetEyeHeight = when {
+        effectiveExpression == AiAssistantExpression.Blink -> EYE_BLINK_HEIGHT
+        inspectingDetail && effectiveExpression == AiAssistantExpression.Neutral -> EYE_INSPECT_SQUINT_HEIGHT
+        else -> EYE_DEFAULT_HEIGHT
     }
 
     val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
@@ -482,6 +484,21 @@ internal fun computeAvatarGazeEyeOffset(
     )
 }
 
+internal fun computeFocusedCropGazeOffset(
+    baseCardOffset: Offset,
+    cropBox: AiNormalizedCropBox?,
+    scanSpanXPx: Float,
+    scanSpanYPx: Float,
+): Offset {
+    if (cropBox == null) return baseCardOffset
+    val centerX = (cropBox.x + cropBox.width / 2f).coerceIn(0f, 1f)
+    val centerY = (cropBox.y + cropBox.height / 2f).coerceIn(0f, 1f)
+    return Offset(
+        x = baseCardOffset.x + (centerX - 0.5f) * scanSpanXPx,
+        y = baseCardOffset.y + (centerY - 0.5f) * scanSpanYPx,
+    )
+}
+
 private fun lerp(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
 
@@ -498,6 +515,7 @@ private const val RIGHT_EYE_CENTER_X = 192.5f
 private const val EYE_CENTER_Y = 147.5f
 private const val EYE_WIDTH = 33f
 private const val EYE_DEFAULT_HEIGHT = 61f
+private const val EYE_INSPECT_SQUINT_HEIGHT = 46f
 private const val EYE_BLINK_HEIGHT = 21f
 private const val EYE_SHIFT_X = 22f
 private const val EYE_SHIFT_Y = 14f

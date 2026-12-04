@@ -15,6 +15,7 @@ import com.star.schedule.feature.importing.ai.domain.AiImportSystemPrompt
 import com.star.schedule.feature.importing.ai.domain.tool.AiAskUserRequest
 import com.star.schedule.feature.importing.ai.domain.tool.AiImportToolActivity
 import com.star.schedule.feature.importing.ai.domain.tool.AiLessonTimeTemplateReader
+import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
 import com.star.schedule.feature.importing.ai.domain.tool.AiUserQuestionPrompter
 import com.star.schedule.feature.importing.ai.presentation.components.FloatingAttachmentItem
 import kotlinx.coroutines.CancellationException
@@ -40,12 +41,16 @@ sealed interface AiRecognizeRunUiState {
     val orbitCaption: AiOrbitCaption? get() = null
     val pendingQuestion: AiPendingQuestion? get() = null
     val focusedAttachmentItemId: Long? get() = null
+    val focusedCropBox: AiNormalizedCropBox? get() = null
+    val isFocusedVisualInspect: Boolean get() = false
 
     data object Idle : AiRecognizeRunUiState
     data class Running(
         override val orbitCaption: AiOrbitCaption? = null,
         override val pendingQuestion: AiPendingQuestion? = null,
         override val focusedAttachmentItemId: Long? = null,
+        override val focusedCropBox: AiNormalizedCropBox? = null,
+        override val isFocusedVisualInspect: Boolean = false,
     ) : AiRecognizeRunUiState
 
     data class Done(
@@ -266,10 +271,14 @@ class AiRecognizeImportViewModel(
     private fun onCaptionEmitted(caption: AiOrbitCaption?) {
         val current = _uiState.value
         if (current is AiRecognizeRunUiState.Running && current.pendingQuestion == null) {
+            val visualTool = (caption as? AiOrbitCaption.Tool)?.activity as? AiImportToolActivity.InspectingVisual
+            val focusedId = resolveFocusedAttachmentItemId(caption)
             _uiState.value = AiRecognizeRunUiState.Running(
                 orbitCaption = caption,
                 pendingQuestion = null,
-                focusedAttachmentItemId = resolveFocusedAttachmentItemId(caption),
+                focusedAttachmentItemId = focusedId,
+                focusedCropBox = if (focusedId != null) visualTool?.cropBox else null,
+                isFocusedVisualInspect = focusedId != null && visualTool != null,
             )
         }
     }

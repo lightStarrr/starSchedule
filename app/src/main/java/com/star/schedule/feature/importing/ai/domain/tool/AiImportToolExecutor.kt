@@ -113,9 +113,9 @@ class AiImportToolExecutor(
         val cropBox = args["crop_box"]?.let { element ->
             val obj = element as? JsonObject
                 ?: return errorOutcome(toolCallId, "crop_box 必须是包含 x, y, width, height 的对象")
-            parseCropBox(obj) ?: return errorOutcome(
+            parseAiNormalizedCropBox(obj) ?: return errorOutcome(
                 toolCallId,
-                "crop_box 无效：x/y 需在 [0,1]，width/height 需 >= $MIN_CROP_SIZE 且不越界",
+                "crop_box 无效：x/y 需在 [0,1]，width/height 需 >= $MIN_VISUAL_CROP_SIZE 且不越界",
             )
         }
 
@@ -436,20 +436,6 @@ class AiImportToolExecutor(
         return result
     }
 
-    private fun parseCropBox(obj: JsonObject): AiNormalizedCropBox? {
-        val x = (obj["x"] as? JsonPrimitive)?.floatOrNull ?: return null
-        val y = (obj["y"] as? JsonPrimitive)?.floatOrNull ?: return null
-        val w = (obj["width"] as? JsonPrimitive)?.floatOrNull ?: return null
-        val h = (obj["height"] as? JsonPrimitive)?.floatOrNull ?: return null
-        if (!x.isFinite() || !y.isFinite() || !w.isFinite() || !h.isFinite()) return null
-        if (x < 0f || y < 0f || w < MIN_CROP_SIZE || h < MIN_CROP_SIZE) return null
-        if (x >= 1f || y >= 1f) return null
-        val clampedW = minOf(w, 1f - x)
-        val clampedH = minOf(h, 1f - y)
-        if (clampedW < MIN_CROP_SIZE || clampedH < MIN_CROP_SIZE) return null
-        return AiNormalizedCropBox(x = x, y = y, width = clampedW, height = clampedH)
-    }
-
     private fun parseArgumentsObject(raw: String): JsonObject? =
         runCatching {
             val trimmed = raw.trim()
@@ -487,7 +473,6 @@ class AiImportToolExecutor(
         private const val MIN_READ_CHARS = 500
         private const val MAX_READ_CHARS = 24_000
         private const val MAX_VISUAL_PAGES_PER_CALL = 5
-        private const val MIN_CROP_SIZE = 0.05f
         private const val MAX_PERIOD = 24
         private const val MAX_VALIDATION_ERRORS = 12
         private const val MAX_ASK_USER_OPTIONS = 8

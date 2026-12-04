@@ -235,6 +235,7 @@ class AiImportAgentUseCaseTest {
                     sourceKind = AiAttachmentSourceKind.Pdf,
                     documentKind = AiDocumentKind.Pdf,
                     attachmentId = "att_5",
+                    pages = listOf(1, 2),
                 ),
             ),
             visualActivities,

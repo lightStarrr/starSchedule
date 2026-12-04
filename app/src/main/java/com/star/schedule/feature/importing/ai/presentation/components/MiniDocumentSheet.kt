@@ -2,6 +2,9 @@ package com.star.schedule.feature.importing.ai.presentation.components
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
 
 private data class DocumentPalette(
@@ -54,9 +58,20 @@ fun MiniDocumentSheet(
     title: String,
     elevated: Boolean,
     modifier: Modifier = Modifier,
+    visualInspectActive: Boolean = false,
 ) {
+    val animationsEnabled = rememberAnimationsEnabled()
     val darkTheme = isSystemInDarkTheme()
     val palette = documentPalette(kind = kind, darkTheme = darkTheme)
+    val inspectRevealState = animateFloatAsState(
+        targetValue = if (visualInspectActive) 1f else 0f,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.80f, stiffness = 340f)
+        } else {
+            snap()
+        },
+        label = "mini_document_visual_inspect",
+    )
 
     val paperColor = if (darkTheme) {
         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -131,6 +146,31 @@ fun MiniDocumentSheet(
                     end = Offset(size.width - foldPx, foldPx),
                     strokeWidth = creaseStroke,
                 )
+                val inspectReveal = inspectRevealState.value
+                if (inspectReveal > 0.01f) {
+                    val left = 5.dp.toPx()
+                    val top = (foldPx + 2.dp.toPx()).coerceAtMost(size.height * 0.34f)
+                    val right = size.width - 5.dp.toPx()
+                    val bottom = size.height * 0.62f
+                    val arm = 5.5.dp.toPx()
+                    val reticleStroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    val reticleColor = palette.accent.copy(alpha = inspectReveal.coerceIn(0f, 1f))
+                    val reticlePath = Path().apply {
+                        moveTo(left, top + arm)
+                        lineTo(left, top)
+                        lineTo(left + arm, top)
+                        moveTo(right - arm, top)
+                        lineTo(right, top)
+                        lineTo(right, top + arm)
+                        moveTo(right, bottom - arm)
+                        lineTo(right, bottom)
+                        lineTo(right - arm, bottom)
+                        moveTo(left + arm, bottom)
+                        lineTo(left, bottom)
+                        lineTo(left, bottom - arm)
+                    }
+                    drawPath(path = reticlePath, color = reticleColor, style = reticleStroke)
+                }
             }
         },
     ) {

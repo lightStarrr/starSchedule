@@ -1,7 +1,9 @@
 package com.star.schedule.feature.importing.ai.presentation
 
 import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
+import com.star.schedule.feature.importing.ai.domain.tool.AiAttachmentSourceKind
 import com.star.schedule.feature.importing.ai.domain.tool.AiImportToolActivity
+import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -183,5 +185,43 @@ class AiOrbitCaptionSchedulerTest {
         assertFalse(isRoundLimitContinueAnswer("no thanks", continueOption, stopOption))
         assertFalse(isRoundLimitContinueAnswer("cancel", continueOption, stopOption))
         assertFalse(isRoundLimitContinueAnswer("   ", continueOption, stopOption))
+    }
+
+    @Test
+    fun `consecutive visual crop calls on the same photo emit each distinct cropBox sequentially`() = runTest {
+        val emittedCrops = mutableListOf<AiNormalizedCropBox?>()
+        val scheduler = AiOrbitCaptionScheduler(
+            scope = this,
+            nowMs = { testScheduler.currentTime },
+            onEmit = { caption ->
+                val visual = (caption as? AiOrbitCaption.Tool)?.activity as? AiImportToolActivity.InspectingVisual
+                emittedCrops += visual?.cropBox
+            },
+        )
+        val crop1 = AiNormalizedCropBox(0f, 0.24f, 1f, 0.28f)
+        val crop2 = AiNormalizedCropBox(0.18f, 0.28f, 0.6f, 0.18f)
+
+        scheduler.enqueueTool(
+            AiImportToolActivity.InspectingVisual(
+                attachmentName = "116.png",
+                sourceKind = AiAttachmentSourceKind.Photo,
+                documentKind = null,
+                attachmentId = "att_1",
+                cropBox = crop1,
+            ),
+        )
+        scheduler.enqueueTool(
+            AiImportToolActivity.InspectingVisual(
+                attachmentName = "116.png",
+                sourceKind = AiAttachmentSourceKind.Photo,
+                documentKind = null,
+                attachmentId = "att_1",
+                cropBox = crop2,
+            ),
+        )
+
+        advanceTimeBy(AiOrbitCaptionScheduler.TOOL_MIN_DISPLAY_MS * 2)
+        runCurrent()
+        assertEquals(listOf<AiNormalizedCropBox?>(crop1, crop2), emittedCrops)
     }
 }

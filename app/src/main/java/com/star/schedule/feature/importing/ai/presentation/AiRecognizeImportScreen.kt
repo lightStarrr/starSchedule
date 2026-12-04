@@ -89,7 +89,9 @@ import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
 import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentKind
 import com.star.schedule.feature.importing.ai.domain.tool.AiAttachmentSourceKind
 import com.star.schedule.feature.importing.ai.domain.tool.AiImportToolActivity
+import com.star.schedule.feature.importing.ai.domain.tool.AiVisualCropRegion
 import com.star.schedule.feature.importing.ai.domain.tool.formatAiToolAttachmentShortName
+import com.star.schedule.feature.importing.ai.domain.tool.resolveAiVisualCropRegion
 import com.star.schedule.feature.importing.ai.presentation.components.AiAssistantAvatar
 import com.star.schedule.feature.importing.ai.presentation.components.AiAssistantExpression
 import com.star.schedule.feature.importing.ai.presentation.components.FloatingAttachmentItem
@@ -99,6 +101,7 @@ import com.star.schedule.feature.importing.ai.presentation.components.MAX_FLOATI
 import com.star.schedule.feature.importing.ai.presentation.components.OrbitingPromptQuote
 import com.star.schedule.feature.importing.ai.presentation.components.OrbitingQuestionControls
 import com.star.schedule.feature.importing.ai.presentation.components.PrismRadialAurora
+import com.star.schedule.feature.importing.ai.presentation.components.computeFocusedCropGazeOffset
 import com.star.schedule.feature.importing.ai.presentation.components.createFloatingDocumentItem
 import com.star.schedule.feature.importing.ai.presentation.components.createFloatingPhotoItem
 import kotlinx.coroutines.Dispatchers
@@ -388,7 +391,26 @@ private fun AiRecognizeImportScreen(
     } else {
         null
     }
+    val focusedCropBox = if (focusedAttachmentItemId != null) {
+        runState.focusedCropBox
+    } else {
+        null
+    }
+    val isFocusedVisualInspect = focusedAttachmentItemId != null && runState.isFocusedVisualInspect
     val currentFocusedAttachmentItemId by rememberUpdatedState(focusedAttachmentItemId)
+    val currentFocusedCropBox by rememberUpdatedState(focusedCropBox)
+    val gazeCropScanSpanXPx = with(density) { GAZE_CROP_SCAN_SPAN_X.toPx() }
+    val gazeCropScanSpanYPx = with(density) { GAZE_CROP_SCAN_SPAN_Y.toPx() }
+    val inspectAvatarLeanYPx = with(density) { INSPECT_AVATAR_LEAN_Y.toPx() }
+    val inspectLeanState = animateFloatAsState(
+        targetValue = if (focusedCropBox != null) 1f else 0f,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.82f, stiffness = 280f)
+        } else {
+            snap()
+        },
+        label = "ai_inspect_lean",
+    )
     val itemOffsetProviders = remember { HashMap<Long, () -> Offset>() }
     val questionLiftState = animateFloatAsState(
         targetValue = if (activeQuestion != null) 1f else 0f,
@@ -574,7 +596,8 @@ private fun AiRecognizeImportScreen(
                                 val liftedCenterY = windowHeightPx *
                                     (0.5f - QUESTION_AVATAR_LIFT_FRACTION * questionLiftState.value)
                                 val deltaY = liftedCenterY - avatarRestCenterInRoot.y
-                                translationY = deltaY * (1f - progress)
+                                val leanOffsetPx = inspectAvatarLeanYPx * inspectLeanState.value * (1f - progress)
+                                translationY = deltaY * (1f - progress) + leanOffsetPx
                             }
                         },
                     contentAlignment = Alignment.Center,
@@ -583,8 +606,19 @@ private fun AiRecognizeImportScreen(
                         expression = expression,
                         interactive = true,
                         gazeActive = focusedAttachmentItemId != null,
+                        inspectingDetail = focusedCropBox != null,
                         gazeTargetOffsetProvider = {
-                            currentFocusedAttachmentItemId?.let { itemOffsetProviders[it]?.invoke() }
+                            val baseOffset = currentFocusedAttachmentItemId?.let { itemOffsetProviders[it]?.invoke() }
+                            if (baseOffset != null) {
+                                computeFocusedCropGazeOffset(
+                                    baseCardOffset = baseOffset,
+                                    cropBox = currentFocusedCropBox,
+                                    scanSpanXPx = gazeCropScanSpanXPx,
+                                    scanSpanYPx = gazeCropScanSpanYPx,
+                                )
+                            } else {
+                                null
+                            }
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -675,6 +709,8 @@ private fun AiRecognizeImportScreen(
                     FloatingOrbitMode.Input
                 },
                 focusedItemId = focusedAttachmentItemId,
+                focusedCropBox = focusedCropBox,
+                isFocusedVisualInspect = isFocusedVisualInspect,
                 avoidBottomArea = stage == AiRecognizeStage.Orbiting && activeQuestion != null,
                 onRegisterItemOffsetProvider = { itemId, provider ->
                     if (provider == null) {
@@ -885,17 +921,45 @@ private fun resolveToolActivityText(activity: AiImportToolActivity?): String? {
         }
 
         is AiImportToolActivity.InspectingVisual -> {
+            val cropRegionText = activity.cropBox?.let { box ->
+                stringResource(cropRegionLabelRes(resolveAiVisualCropRegion(box)))
+            }
             if (activity.sourceKind == AiAttachmentSourceKind.Photo) {
-                stringResource(R.string.ai_recognize_tool_inspecting_photo)
+                if (cropRegionText != null) {
+                    stringResource(R.string.ai_recognize_tool_inspecting_photo_crop, cropRegionText)
+                } else {
+                    stringResource(R.string.ai_recognize_tool_inspecting_photo)
+                }
             } else {
                 val shortName = formatAiToolAttachmentShortName(
                     displayName = activity.attachmentName,
                     documentKind = activity.documentKind,
                 )
-                if (shortName != null) {
-                    stringResource(R.string.ai_recognize_tool_reading_named, shortName)
-                } else {
-                    stringResource(R.string.ai_recognize_tool_reading_generic)
+                val firstPage = activity.pages?.firstOrNull()
+                when {
+                    shortName != null && firstPage != null && cropRegionText != null ->
+                        stringResource(
+                            R.string.ai_recognize_tool_inspecting_pdf_page_crop,
+                            shortName,
+                            firstPage,
+                            cropRegionText,
+                        )
+                    shortName != null && firstPage != null ->
+                        stringResource(
+                            R.string.ai_recognize_tool_inspecting_pdf_page,
+                            shortName,
+                            firstPage,
+                        )
+                    shortName != null && cropRegionText != null ->
+                        stringResource(
+                            R.string.ai_recognize_tool_inspecting_doc_crop,
+                            shortName,
+                            cropRegionText,
+                        )
+                    shortName != null ->
+                        stringResource(R.string.ai_recognize_tool_reading_named, shortName)
+                    else ->
+                        stringResource(R.string.ai_recognize_tool_reading_generic)
                 }
             }
         }
@@ -921,6 +985,18 @@ private fun resolveToolActivityText(activity: AiImportToolActivity?): String? {
         is AiImportToolActivity.Other ->
             stringResource(R.string.ai_recognize_tool_generic)
     }
+}
+
+private fun cropRegionLabelRes(region: AiVisualCropRegion): Int = when (region) {
+    AiVisualCropRegion.TopLeft -> R.string.ai_recognize_crop_region_top_left
+    AiVisualCropRegion.Top -> R.string.ai_recognize_crop_region_top
+    AiVisualCropRegion.TopRight -> R.string.ai_recognize_crop_region_top_right
+    AiVisualCropRegion.Left -> R.string.ai_recognize_crop_region_left
+    AiVisualCropRegion.Center -> R.string.ai_recognize_crop_region_center
+    AiVisualCropRegion.Right -> R.string.ai_recognize_crop_region_right
+    AiVisualCropRegion.BottomLeft -> R.string.ai_recognize_crop_region_bottom_left
+    AiVisualCropRegion.Bottom -> R.string.ai_recognize_crop_region_bottom
+    AiVisualCropRegion.BottomRight -> R.string.ai_recognize_crop_region_bottom_right
 }
 
 private data class ResolvedDocumentSelection(
@@ -965,6 +1041,9 @@ private val BUTTON_BOTTOM_PADDING = 32.dp
 private val ORBIT_PROMPT_BOTTOM_PADDING = 36.dp
 private val ORBIT_QUESTION_BOTTOM_PADDING = 28.dp
 private val ORBIT_PROMPT_BOTTOM_RESERVE = 116.dp
+private val GAZE_CROP_SCAN_SPAN_X = 110.dp
+private val GAZE_CROP_SCAN_SPAN_Y = 44.dp
+private val INSPECT_AVATAR_LEAN_Y = 4.dp
 
 private const val QUESTION_AVATAR_LIFT_FRACTION = 0.16f
 private const val QUESTION_AVATAR_SHRINK_FRACTION = 0.14f
