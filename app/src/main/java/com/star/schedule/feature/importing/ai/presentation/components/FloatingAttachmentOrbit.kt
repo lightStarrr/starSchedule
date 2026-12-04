@@ -39,9 +39,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -49,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -311,13 +315,79 @@ fun FloatingAttachmentOrbitOverlay(
         { bobPhaseState.floatValue }
     }
 
+    val density = LocalDensity.current
+    val inputClearanceRadiusPx = with(density) { AVATAR_CLEARANCE_RADIUS.toPx() }
+    val surroundClearanceRadiusPx = with(density) { SURROUND_AVATAR_CLEARANCE_RADIUS.toPx() }
+    val focusFrontOffsetYPx = with(density) { FOCUS_FRONT_OFFSET_Y.toPx() }
+    val baseRxPx = with(density) { SURROUND_ORBIT_RX.toPx() }
+    val baseRyPx = with(density) { SURROUND_ORBIT_RY.toPx() }
+    val noteEmergeStartYPx = with(density) { NOTE_EMERGE_START_Y.toPx() }
+    val edgePaddingPx = with(density) { CONTAINER_EDGE_PADDING.toPx() }
+
     val zOrders = remember { mutableStateMapOf<Long, Float>() }
     var nextZOrder by remember { mutableFloatStateOf((MAX_FLOATING_ATTACHMENTS + 2).toFloat()) }
+    val choreographer = remember { SurroundOrbitChoreographer() }
+    val surroundPoseStates = remember { HashMap<Long, MutableState<SurroundCardPose>>() }
+    val liveCardOffsets = remember { HashMap<Long, Offset>() }
+    var simWakeCounter by remember { mutableIntStateOf(0) }
+    var outgoingCardId by remember { mutableStateOf<Long?>(null) }
+    var lastTrackedFocusId by remember { mutableStateOf<Long?>(null) }
+
+    fun itemWidthPx(item: FloatingAttachmentItem): Float = with(density) {
+        when (item) {
+            is FloatingAttachmentItem.Photo -> PHOTO_CARD_SIZE
+            is FloatingAttachmentItem.Document -> DOCUMENT_CARD_WIDTH
+            is FloatingAttachmentItem.Note -> NOTE_CARD_WIDTH
+        }.toPx()
+    }
+
+    fun itemHeightPx(item: FloatingAttachmentItem): Float = with(density) {
+        when (item) {
+            is FloatingAttachmentItem.Photo -> PHOTO_CARD_SIZE
+            is FloatingAttachmentItem.Document -> DOCUMENT_CARD_HEIGHT
+            is FloatingAttachmentItem.Note -> NOTE_CARD_HEIGHT
+        }.toPx()
+    }
+
+    fun resolveInitialSeedOffset(item: FloatingAttachmentItem): Offset {
+        liveCardOffsets[item.id]?.let { return it }
+        if (item is FloatingAttachmentItem.Note && orbitMode == FloatingOrbitMode.Surround) {
+            return Offset(0f, noteEmergeStartYPx)
+        }
+        val slot = INPUT_ORBIT_SLOTS[item.slotIndex.coerceIn(0, INPUT_ORBIT_SLOTS.lastIndex)]
+        val desiredOffset = Offset(
+            x = with(density) { (slot.offsetX + item.jitterXDp.dp).toPx() },
+            y = with(density) { (slot.offsetY + item.jitterYDp.dp).toPx() },
+        )
+        return settleAttachmentOffset(
+            offset = desiredOffset,
+            fallbackDirection = Offset(slot.offsetX.value, slot.offsetY.value),
+            avatarCenter = targetAvatarCenter,
+            containerSize = containerSize,
+            cardWidthPx = itemWidthPx(item),
+            cardHeightPx = itemHeightPx(item),
+            edgePaddingPx = edgePaddingPx,
+            topSafeInsetPx = topSafeInsetPx,
+            bottomSafeLimitPx = bottomSafeLimitPx,
+            clearanceRadiusPx = inputClearanceRadiusPx,
+        )
+    }
+
+    // 组合阶段即预置各卡片姿态容器，避免切入 Surround 的首帧在 LaunchedEffect 运行前闪回 (0, 0)
+    items.forEach { item ->
+        if (!surroundPoseStates.containsKey(item.id)) {
+            val seed = resolveInitialSeedOffset(item)
+            surroundPoseStates[item.id] = mutableStateOf(
+                SurroundCardPose(offsetX = seed.x, offsetY = seed.y),
+            )
+        }
+    }
 
     LaunchedEffect(items) {
         val activeIds = items.mapTo(HashSet()) { it.id }
-        val staleIds = zOrders.keys.filter { it !in activeIds }
-        staleIds.forEach { zOrders.remove(it) }
+        zOrders.keys.filter { it !in activeIds }.forEach { zOrders.remove(it) }
+        surroundPoseStates.keys.filter { it !in activeIds }.forEach { surroundPoseStates.remove(it) }
+        liveCardOffsets.keys.filter { it !in activeIds }.forEach { liveCardOffsets.remove(it) }
     }
 
     val activeFocusedId = if (orbitMode == FloatingOrbitMode.Surround && !avoidBottomArea) {
@@ -325,35 +395,135 @@ fun FloatingAttachmentOrbitOverlay(
     } else {
         null
     }
-    val nonFocusedIds = remember(items, activeFocusedId) {
-        if (activeFocusedId != null) {
-            items.mapNotNull { item -> item.id.takeIf { it != activeFocusedId } }
-        } else {
-            items.map { it.id }
+
+    LaunchedEffect(activeFocusedId, orbitMode) {
+        if (orbitMode != FloatingOrbitMode.Surround) {
+            outgoingCardId = null
+            lastTrackedFocusId = null
+        } else if (activeFocusedId != lastTrackedFocusId) {
+            if (lastTrackedFocusId != null) {
+                outgoingCardId = lastTrackedFocusId
+            }
+            lastTrackedFocusId = activeFocusedId
         }
     }
-    val useArcLayout = orbitMode == FloatingOrbitMode.Surround && (activeFocusedId != null || avoidBottomArea)
+
+    val stageSpec = remember(
+        containerSize,
+        edgePaddingPx,
+        topSafeInsetPx,
+        bottomSafeLimitPx,
+        targetAvatarCenter,
+        surroundClearanceRadiusPx,
+        baseRxPx,
+        baseRyPx,
+        focusFrontOffsetYPx,
+    ) {
+        SurroundStageSpec(
+            containerWidthPx = containerSize.width.toFloat(),
+            containerHeightPx = containerSize.height.toFloat(),
+            edgePaddingPx = edgePaddingPx,
+            topSafeInsetPx = topSafeInsetPx,
+            bottomSafeLimitPx = bottomSafeLimitPx,
+            avatarCenterX = targetAvatarCenter.x,
+            avatarCenterY = targetAvatarCenter.y,
+            clearanceRadiusPx = surroundClearanceRadiusPx,
+            baseRxPx = baseRxPx,
+            baseRyPx = baseRyPx,
+            frontOffsetYPx = focusFrontOffsetYPx,
+        )
+    }
+    val currentStageSpec by rememberUpdatedState(stageSpec)
+    val currentItems by rememberUpdatedState(items)
+
+    LaunchedEffect(
+        orbitMode,
+        items,
+        activeFocusedId,
+        avoidBottomArea,
+        containerSize,
+        topSafeInsetPx.roundToInt(),
+        bottomSafeLimitPx.roundToInt(),
+        targetAvatarCenter.y.roundToInt(),
+        animationsEnabled,
+    ) {
+        if (orbitMode != FloatingOrbitMode.Surround) {
+            choreographer.clear()
+            surroundPoseStates.clear()
+            return@LaunchedEffect
+        }
+        val specs = items.map { item ->
+            val seed = resolveInitialSeedOffset(item)
+            SurroundCardSpec(
+                id = item.id,
+                cardWidthPx = itemWidthPx(item),
+                cardHeightPx = itemHeightPx(item),
+                baseTiltDeg = item.tiltDeg,
+                jitterXPx = with(density) { item.jitterXDp.dp.toPx() },
+                jitterYPx = with(density) { item.jitterYDp.dp.toPx() },
+                seedOffsetX = seed.x,
+                seedOffsetY = seed.y,
+            )
+        }
+        choreographer.syncTargets(
+            specs = specs,
+            stage = stageSpec,
+            focusedId = activeFocusedId,
+            avoidBottomArea = avoidBottomArea,
+            instant = !animationsEnabled,
+        )
+        items.forEach { item ->
+            choreographer.getPose(item.id)?.let { pose ->
+                surroundPoseStates[item.id]?.value = pose
+                liveCardOffsets[item.id] = Offset(pose.offsetX, pose.offsetY)
+            }
+        }
+        simWakeCounter++
+    }
+
+    LaunchedEffect(orbitMode, simWakeCounter, animationsEnabled) {
+        if (orbitMode != FloatingOrbitMode.Surround || !animationsEnabled) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        while (!choreographer.isSettled()) {
+            withFrameNanos { frameNanos ->
+                val dtSec = if (lastFrameNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((frameNanos - lastFrameNanos).coerceIn(1_000_000L, 50_000_000L)) / 1_000_000_000f
+                }
+                lastFrameNanos = frameNanos
+                choreographer.step(dtSec, currentStageSpec)
+                currentItems.forEach { item ->
+                    choreographer.getPose(item.id)?.let { pose ->
+                        surroundPoseStates[item.id]?.value = pose
+                        liveCardOffsets[item.id] = Offset(pose.offsetX, pose.offsetY)
+                    }
+                }
+            }
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         items.forEachIndexed { index, item ->
             key(item.id) {
                 val isFocused = item.id == activeFocusedId
-                val layoutIndex = if (isFocused) -1 else nonFocusedIds.indexOf(item.id).coerceAtLeast(0)
-                val layoutTotalCount = nonFocusedIds.size
-                val cardZIndex = if (isFocused) {
-                    FOCUSED_CARD_Z_INDEX
-                } else {
-                    zOrders[item.id] ?: (index + 1).toFloat()
+                val isOutgoing = orbitMode == FloatingOrbitMode.Surround &&
+                    !isFocused &&
+                    item.id == outgoingCardId
+                val cardZIndex = when {
+                    isFocused -> FOCUSED_CARD_Z_INDEX
+                    isOutgoing -> OUTGOING_CARD_Z_INDEX
+                    else -> zOrders[item.id] ?: (index + 1).toFloat()
                 }
+                val poseState = surroundPoseStates.getValue(item.id)
                 FloatingAttachmentCard(
                     item = item,
-                    orbitIndex = layoutIndex,
-                    orbitTotalCount = layoutTotalCount,
                     orbitMode = orbitMode,
                     isFocused = isFocused,
                     activeCropBox = if (isFocused) focusedCropBox else null,
                     isFocusedVisualInspect = isFocused && isFocusedVisualInspect,
-                    useArcLayout = useArcLayout,
+                    surroundPoseState = poseState,
+                    onReportLiveOffset = { offset -> liveCardOffsets[item.id] = offset },
                     avatarCenterProvider = avatarCenterProvider,
                     targetAvatarCenter = targetAvatarCenter,
                     containerSize = containerSize,
@@ -379,13 +549,12 @@ fun FloatingAttachmentOrbitOverlay(
 @Composable
 private fun FloatingAttachmentCard(
     item: FloatingAttachmentItem,
-    orbitIndex: Int,
-    orbitTotalCount: Int,
     orbitMode: FloatingOrbitMode,
     isFocused: Boolean,
     activeCropBox: AiNormalizedCropBox?,
     isFocusedVisualInspect: Boolean,
-    useArcLayout: Boolean,
+    surroundPoseState: State<SurroundCardPose>,
+    onReportLiveOffset: (Offset) -> Unit,
     avatarCenterProvider: () -> Offset,
     targetAvatarCenter: Offset,
     containerSize: IntSize,
@@ -421,10 +590,6 @@ private fun FloatingAttachmentCard(
     val outerHeightPx = with(density) { outerHeightDp.toPx() }
     val inputClearanceRadiusPx = with(density) { AVATAR_CLEARANCE_RADIUS.toPx() }
     val surroundClearanceRadiusPx = with(density) { SURROUND_AVATAR_CLEARANCE_RADIUS.toPx() }
-    val focusFrontOffsetYPx = with(density) { FOCUS_FRONT_OFFSET_Y.toPx() }
-    val baseRxPx = with(density) { SURROUND_ORBIT_RX.toPx() }
-    val baseRyPx = with(density) { SURROUND_ORBIT_RY.toPx() }
-    val noteEmergeStartYPx = with(density) { NOTE_EMERGE_START_Y.toPx() }
     val edgePaddingPx = with(density) { CONTAINER_EDGE_PADDING.toPx() }
     val bobAmplitudePx = with(density) { BOB_AMPLITUDE.toPx() }
 
@@ -435,17 +600,17 @@ private fun FloatingAttachmentCard(
         inputClearanceRadiusPx
     }
 
+    val currentOrbitMode by rememberUpdatedState(orbitMode)
     val currentTargetAvatarCenter by rememberUpdatedState(targetAvatarCenter)
     val currentContainerSize by rememberUpdatedState(containerSize)
     val currentTopSafeInsetPx by rememberUpdatedState(topSafeInsetPx)
     val currentBottomSafeLimitPx by rememberUpdatedState(bottomSafeLimitPx)
     val currentClearanceRadiusPx by rememberUpdatedState(activeClearanceRadiusPx)
-    val currentOrbitIndex by rememberUpdatedState(orbitIndex)
-    val currentOrbitTotalCount by rememberUpdatedState(orbitTotalCount)
     val currentRemovable by rememberUpdatedState(removable)
     val currentAnimationsEnabled by rememberUpdatedState(animationsEnabled)
     val currentOnBringToFront by rememberUpdatedState(onBringToFront)
     val currentOnRemove by rememberUpdatedState(onRemove)
+    val currentOnReportLiveOffset by rememberUpdatedState(onReportLiveOffset)
 
     val thumbnail by produceState<ImageBitmap?>(initialValue = null, item.uri, item is FloatingAttachmentItem.Photo) {
         if (item !is FloatingAttachmentItem.Photo) {
@@ -482,7 +647,14 @@ private fun FloatingAttachmentCard(
 
     val currentRegisterOffsetProvider by rememberUpdatedState(onRegisterOffsetProvider)
     DisposableEffect(item.id) {
-        currentRegisterOffsetProvider { position.value }
+        currentRegisterOffsetProvider {
+            if (currentOrbitMode == FloatingOrbitMode.Surround) {
+                val pose = surroundPoseState.value
+                Offset(pose.offsetX, pose.offsetY)
+            } else {
+                position.value
+            }
+        }
         onDispose {
             currentRegisterOffsetProvider(null)
         }
@@ -495,121 +667,55 @@ private fun FloatingAttachmentCard(
     var boundaryEffectMode by remember { mutableStateOf(orbitMode) }
     val currentIsRemoving by rememberUpdatedState(isRemoving)
 
-    fun resolveTargetOffset(mode: FloatingOrbitMode): Offset = when (mode) {
-        FloatingOrbitMode.Input -> {
-            val desiredOffset = Offset(
-                x = with(density) { (slot.offsetX + item.jitterXDp.dp).toPx() },
-                y = with(density) { (slot.offsetY + item.jitterYDp.dp).toPx() },
-            )
-            settleAttachmentOffset(
-                offset = desiredOffset,
-                fallbackDirection = Offset(slot.offsetX.value, slot.offsetY.value),
-                avatarCenter = currentTargetAvatarCenter,
-                containerSize = currentContainerSize,
-                cardWidthPx = cardWidthPx,
-                cardHeightPx = cardHeightPx,
-                edgePaddingPx = edgePaddingPx,
-                topSafeInsetPx = currentTopSafeInsetPx,
-                bottomSafeLimitPx = currentBottomSafeLimitPx,
-                clearanceRadiusPx = inputClearanceRadiusPx,
-            )
-        }
-
-        FloatingOrbitMode.Surround -> when {
-            isFocused -> {
-                val point = computeFocusedFrontPoint(
-                    containerWidthPx = currentContainerSize.width.toFloat(),
-                    containerHeightPx = currentContainerSize.height.toFloat(),
-                    cardWidthPx = cardWidthPx,
-                    cardHeightPx = cardHeightPx,
-                    edgePaddingPx = edgePaddingPx,
-                    topSafeInsetPx = currentTopSafeInsetPx,
-                    bottomSafeLimitPx = currentBottomSafeLimitPx,
-                    avatarCenterX = currentTargetAvatarCenter.x,
-                    avatarCenterY = currentTargetAvatarCenter.y,
-                    frontOffsetYPx = focusFrontOffsetYPx,
-                )
-                Offset(point.x, point.y)
-            }
-
-            useArcLayout -> {
-                val jitterScale = if (currentOrbitTotalCount <= 5) 0.35f else 0.16f
-                val point = computeArcSurroundOrbitPoint(
-                    index = currentOrbitIndex,
-                    totalCount = currentOrbitTotalCount,
-                    containerWidthPx = currentContainerSize.width.toFloat(),
-                    containerHeightPx = currentContainerSize.height.toFloat(),
-                    cardWidthPx = cardWidthPx,
-                    cardHeightPx = cardHeightPx,
-                    edgePaddingPx = edgePaddingPx,
-                    topSafeInsetPx = currentTopSafeInsetPx,
-                    bottomSafeLimitPx = currentBottomSafeLimitPx,
-                    avatarCenterX = currentTargetAvatarCenter.x,
-                    avatarCenterY = currentTargetAvatarCenter.y,
-                    clearanceRadiusPx = surroundClearanceRadiusPx,
-                    baseRxPx = baseRxPx,
-                    baseRyPx = baseRyPx,
-                    jitterXPx = with(density) { item.jitterXDp.dp.toPx() } * jitterScale,
-                    jitterYPx = with(density) { item.jitterYDp.dp.toPx() } * jitterScale,
-                )
-                Offset(point.x, point.y)
-            }
-
-            else -> {
-                val jitterScale = if (currentOrbitTotalCount <= 6) 0.45f else 0.2f
-                val point = computeSurroundOrbitPoint(
-                    index = currentOrbitIndex,
-                    totalCount = currentOrbitTotalCount,
-                    containerWidthPx = currentContainerSize.width.toFloat(),
-                    containerHeightPx = currentContainerSize.height.toFloat(),
-                    cardWidthPx = cardWidthPx,
-                    cardHeightPx = cardHeightPx,
-                    edgePaddingPx = edgePaddingPx,
-                    topSafeInsetPx = currentTopSafeInsetPx,
-                    bottomSafeLimitPx = currentBottomSafeLimitPx,
-                    avatarCenterX = currentTargetAvatarCenter.x,
-                    avatarCenterY = currentTargetAvatarCenter.y,
-                    clearanceRadiusPx = surroundClearanceRadiusPx,
-                    baseRxPx = baseRxPx,
-                    baseRyPx = baseRyPx,
-                    jitterXPx = with(density) { item.jitterXDp.dp.toPx() } * jitterScale,
-                    jitterYPx = with(density) { item.jitterYDp.dp.toPx() } * jitterScale,
-                )
-                Offset(point.x, point.y)
-            }
-        }
+    fun resolveInputTargetOffset(): Offset {
+        val desiredOffset = Offset(
+            x = with(density) { (slot.offsetX + item.jitterXDp.dp).toPx() },
+            y = with(density) { (slot.offsetY + item.jitterYDp.dp).toPx() },
+        )
+        return settleAttachmentOffset(
+            offset = desiredOffset,
+            fallbackDirection = Offset(slot.offsetX.value, slot.offsetY.value),
+            avatarCenter = currentTargetAvatarCenter,
+            containerSize = currentContainerSize,
+            cardWidthPx = cardWidthPx,
+            cardHeightPx = cardHeightPx,
+            edgePaddingPx = edgePaddingPx,
+            topSafeInsetPx = currentTopSafeInsetPx,
+            bottomSafeLimitPx = currentBottomSafeLimitPx,
+            clearanceRadiusPx = inputClearanceRadiusPx,
+        )
     }
 
     var lastAnimatedOrbitMode by remember { mutableStateOf(orbitMode) }
-    val surroundIndexKey = if (orbitMode == FloatingOrbitMode.Surround) orbitIndex else -1
-    val surroundCountKey = if (orbitMode == FloatingOrbitMode.Surround) orbitTotalCount else -1
-    val surroundFocusedKey = if (orbitMode == FloatingOrbitMode.Surround) isFocused else false
-    val surroundArcKey = if (orbitMode == FloatingOrbitMode.Surround) useArcLayout else false
-    val surroundBottomKey = if (orbitMode == FloatingOrbitMode.Surround) bottomSafeLimitPx.roundToInt() else -1
-    val surroundAvatarYKey = if (orbitMode == FloatingOrbitMode.Surround) targetAvatarCenter.y.roundToInt() else -1
-    LaunchedEffect(
-        orbitMode,
-        surroundIndexKey,
-        surroundCountKey,
-        surroundFocusedKey,
-        surroundArcKey,
-        surroundBottomKey,
-        surroundAvatarYKey,
-    ) {
+    LaunchedEffect(orbitMode) {
         val isFirstRun = !hasInitialized
         val modeChanged = lastAnimatedOrbitMode != orbitMode
         lastAnimatedOrbitMode = orbitMode
         hasInitialized = true
         isModeAnimating = true
         try {
-            val targetOffset = resolveTargetOffset(orbitMode)
+            if (orbitMode == FloatingOrbitMode.Surround) {
+                // Surround 态的位移由极坐标绕行与软磁力气泡场统一驱动；此处仅负责首次出现的入场缩放透明度
+                if (!currentAnimationsEnabled) {
+                    enterProgress.snapTo(1f)
+                } else if (isFirstRun) {
+                    enterProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 210f),
+                    )
+                } else {
+                    enterProgress.snapTo(1f)
+                }
+                return@LaunchedEffect
+            }
+
+            // Input 态（首次添加或从 Surround 退回 Input）
+            val targetOffset = resolveInputTargetOffset()
             if (!currentAnimationsEnabled) {
                 position.snapTo(targetOffset)
+                currentOnReportLiveOffset(targetOffset)
                 enterProgress.snapTo(1f)
             } else if (isFirstRun) {
-                if (item is FloatingAttachmentItem.Note && orbitMode == FloatingOrbitMode.Surround) {
-                    position.snapTo(Offset(0f, noteEmergeStartYPx))
-                }
                 coroutineScope {
                     launch {
                         position.animateTo(
@@ -626,16 +732,14 @@ private fun FloatingAttachmentCard(
                 }
             } else {
                 enterProgress.snapTo(1f)
-                if (modeChanged && !isFocused && currentOrbitIndex > 0) {
-                    delay(currentOrbitIndex * 18L)
+                if (modeChanged) {
+                    // 从环绕态退回输入态时，从当前环绕实况坐标无缝起跳回位
+                    val lastPose = surroundPoseState.value
+                    position.snapTo(Offset(lastPose.offsetX, lastPose.offsetY))
                 }
                 position.animateTo(
                     targetValue = targetOffset,
-                    animationSpec = if (isFocused) {
-                        spring(dampingRatio = 0.78f, stiffness = 310f)
-                    } else {
-                        spring(dampingRatio = 0.72f, stiffness = 260f)
-                    },
+                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 210f),
                 )
             }
         } finally {
@@ -715,7 +819,10 @@ private fun FloatingAttachmentCard(
     val focusScaleState = animateFloatAsState(
         targetValue = targetFocusScale,
         animationSpec = if (animationsEnabled) {
-            spring(dampingRatio = 0.76f, stiffness = 300f)
+            spring(
+                dampingRatio = 0.84f,
+                stiffness = if (orbitMode == FloatingOrbitMode.Surround) 135f else 300f,
+            )
         } else {
             snap()
         },
@@ -724,7 +831,10 @@ private fun FloatingAttachmentCard(
     val cardTiltState = animateFloatAsState(
         targetValue = if (isDragging || isFocused) 0f else item.tiltDeg,
         animationSpec = if (animationsEnabled) {
-            spring(dampingRatio = 0.72f, stiffness = 360f)
+            spring(
+                dampingRatio = 0.82f,
+                stiffness = if (orbitMode == FloatingOrbitMode.Surround) 145f else 360f,
+            )
         } else {
             snap()
         },
@@ -754,9 +864,17 @@ private fun FloatingAttachmentCard(
         modifier = modifier
             .offset {
                 val avatarCenter = avatarCenterProvider()
+                val cardOffset = if (orbitMode == FloatingOrbitMode.Surround) {
+                    val pose = surroundPoseState.value
+                    Offset(pose.offsetX, pose.offsetY)
+                } else {
+                    val cur = position.value
+                    currentOnReportLiveOffset(cur)
+                    cur
+                }
                 IntOffset(
-                    x = (avatarCenter.x + position.value.x - outerWidthPx / 2f).roundToInt(),
-                    y = (avatarCenter.y + position.value.y - outerHeightPx / 2f).roundToInt(),
+                    x = (avatarCenter.x + cardOffset.x - outerWidthPx / 2f).roundToInt(),
+                    y = (avatarCenter.y + cardOffset.y - outerHeightPx / 2f).roundToInt(),
                 )
             }
             .size(width = outerWidthDp, height = outerHeightDp)
@@ -862,14 +980,24 @@ private fun FloatingAttachmentCard(
                     bobOffsetPx = 0f
                     swayDeg = 0f
                 }
-                val combinedScale = (0.35f + 0.65f * enterProgress.value) *
-                    exitProgress.value *
-                    dragScaleState.value *
-                    focusScaleState.value
+                val surroundPose = if (orbitMode == FloatingOrbitMode.Surround) {
+                    surroundPoseState.value
+                } else {
+                    null
+                }
+                val dodgeScale = 1f + (surroundPose?.dodgeScaleDelta ?: 0f)
+                val dodgeTilt = surroundPose?.dodgeTiltDeg ?: 0f
+                val combinedScale = (
+                    (0.35f + 0.65f * enterProgress.value) *
+                        exitProgress.value *
+                        dragScaleState.value *
+                        focusScaleState.value *
+                        dodgeScale
+                    ).coerceAtLeast(0.2f)
                 translationY = bobOffsetPx
                 scaleX = combinedScale
                 scaleY = combinedScale
-                rotationZ = cardTiltState.value + swayDeg
+                rotationZ = cardTiltState.value + dodgeTilt + swayDeg
                 alpha = layerAlpha
             }
             .semantics {
@@ -1844,6 +1972,7 @@ private const val DRAG_SCALE = 1.08f
 private const val FOCUS_CARD_SCALE = 1.20f
 private const val FOCUS_CROP_PHOTO_SCALE = 1.42f
 private const val FOCUSED_CARD_Z_INDEX = 1000f
+private const val OUTGOING_CARD_Z_INDEX = 500f
 private const val CROP_BREATHING_PADDING = 1.08f
 private const val MIN_ACTIVE_CROP_ZOOM = 1.65f
 private const val MAX_ACTIVE_CROP_ZOOM = 3.20f

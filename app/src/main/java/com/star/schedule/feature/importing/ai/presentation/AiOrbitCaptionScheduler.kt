@@ -117,7 +117,7 @@ internal class AiOrbitCaptionScheduler(
     }
 
     internal companion object {
-        const val TOOL_MIN_DISPLAY_MS = 720L
+        const val TOOL_MIN_DISPLAY_MS = 1_050L
         const val SPEECH_MIN_DISPLAY_MS = 950L
         const val USER_REPLY_MIN_DISPLAY_MS = 650L
         const val MAX_QUEUED_TOOL_ACTIVITIES = 6
