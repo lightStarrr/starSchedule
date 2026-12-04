@@ -649,11 +649,16 @@ private fun FloatingAttachmentCard(
     val position = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val enterProgress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
     val exitProgress = remember { Animatable(1f) }
+    var hasHandedOffToInput by remember { mutableStateOf(orbitMode == FloatingOrbitMode.Input) }
+    if (orbitMode == FloatingOrbitMode.Surround && hasHandedOffToInput) {
+        hasHandedOffToInput = false
+    }
+    val currentHasHandedOffToInput by rememberUpdatedState(hasHandedOffToInput)
 
     val currentRegisterOffsetProvider by rememberUpdatedState(onRegisterOffsetProvider)
     DisposableEffect(item.id) {
         currentRegisterOffsetProvider {
-            if (currentOrbitMode == FloatingOrbitMode.Surround) {
+            if (currentOrbitMode == FloatingOrbitMode.Surround || !currentHasHandedOffToInput) {
                 val pose = currentSurroundPoseState.value
                 Offset(pose.offsetX, pose.offsetY)
             } else {
@@ -700,6 +705,7 @@ private fun FloatingAttachmentCard(
         isModeAnimating = true
         try {
             if (orbitMode == FloatingOrbitMode.Surround) {
+                hasHandedOffToInput = false
                 // Surround 态的位移由极坐标绕行与软磁力气泡场统一驱动；此处仅负责首次出现的入场缩放透明度
                 if (!currentAnimationsEnabled) {
                     enterProgress.snapTo(1f)
@@ -718,9 +724,11 @@ private fun FloatingAttachmentCard(
             val targetOffset = resolveInputTargetOffset()
             if (!currentAnimationsEnabled) {
                 position.snapTo(targetOffset)
+                hasHandedOffToInput = true
                 currentOnReportLiveOffset(targetOffset)
                 enterProgress.snapTo(1f)
             } else if (isFirstRun) {
+                hasHandedOffToInput = true
                 coroutineScope {
                     launch {
                         position.animateTo(
@@ -738,13 +746,14 @@ private fun FloatingAttachmentCard(
             } else {
                 enterProgress.snapTo(1f)
                 if (modeChanged) {
-                    // 从环绕态退回输入态时，从当前环绕实况坐标无缝起跳回位
+                    // 从环绕态退回输入态时，先将 position 对齐到环绕末帧坐标再切换读取源，避免首帧布局被旧 Input 坐标覆盖
                     val lastPose = currentSurroundPoseState.value
                     position.snapTo(Offset(lastPose.offsetX, lastPose.offsetY))
                 }
+                hasHandedOffToInput = true
                 position.animateTo(
                     targetValue = targetOffset,
-                    animationSpec = spring(dampingRatio = 0.76f, stiffness = 210f),
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 195f),
                 )
             }
         } finally {
@@ -869,8 +878,8 @@ private fun FloatingAttachmentCard(
         modifier = modifier
             .offset {
                 val avatarCenter = avatarCenterProvider()
-                val cardOffset = if (orbitMode == FloatingOrbitMode.Surround) {
-                    val pose = surroundPoseState.value
+                val cardOffset = if (orbitMode == FloatingOrbitMode.Surround || !hasHandedOffToInput) {
+                    val pose = currentSurroundPoseState.value
                     Offset(pose.offsetX, pose.offsetY)
                 } else {
                     val cur = position.value
