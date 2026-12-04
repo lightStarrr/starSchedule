@@ -1,6 +1,7 @@
 package com.star.schedule.feature.importing.ai.domain
 
 import com.star.schedule.feature.ai.domain.AiChatClient
+import com.star.schedule.feature.ai.domain.AiChatError
 import com.star.schedule.feature.ai.domain.AiChatMessage
 import com.star.schedule.feature.ai.domain.AiChatMeta
 import com.star.schedule.feature.ai.domain.AiChatRequest
@@ -598,6 +599,66 @@ class AiImportAgentUseCaseTest {
             maxRounds = 2,
         )
         assertTrue(headlessResult is AiImportRunResult.Failed)
+    }
+
+    @Test
+    fun `discards partial reply and reasoning buffers when stream emits Retrying before recovery`() = runTest {
+        val client = FakeChatClient {
+            listOf(
+                AiChatStreamEvent.Meta(AiChatMeta("id-try-1", "qwen", "qwen", "req-try-1")),
+                AiChatStreamEvent.ReasoningDelta("第一次半截思考"),
+                AiChatStreamEvent.ContentDelta("第一次半截正文"),
+                AiChatStreamEvent.Retrying(
+                    attempt = 1,
+                    maxRetries = 5,
+                    delayMillis = 0L,
+                    error = AiChatError.StreamInterrupted("SSE 中途断开"),
+                ),
+                AiChatStreamEvent.Meta(AiChatMeta("id-try-2", "qwen", "qwen", "req-try-2")),
+                AiChatStreamEvent.ReasoningDelta("重试后完整思考"),
+                AiChatStreamEvent.ContentDelta("重试后完整回复"),
+                AiChatStreamEvent.Completed(finishReason = "stop", requestId = "req-try-2"),
+            )
+        }
+        val emptyToolbox = object : AiAttachmentToolbox {
+            override suspend fun listAttachments(): List<AiAttachmentMeta> = emptyList()
+            override suspend fun readDocument(
+                attachmentId: String,
+                sheetName: String?,
+                offsetChars: Int,
+                maxChars: Int,
+            ): AiReadDocumentResult = AiReadDocumentResult.Error("none")
+
+            override suspend fun renderVisualPages(
+                attachmentId: String,
+                pages: List<Int>?,
+                cropBox: AiNormalizedCropBox?,
+            ): AiRenderVisualResult = AiRenderVisualResult.Error("none")
+        }
+        val activities = ArrayList<AiImportToolActivity>()
+        val logs = ArrayList<String>()
+        val speeches = ArrayList<String>()
+
+        val result = AiImportAgentUseCase(client).run(
+            userInput = "你好",
+            toolbox = emptyToolbox,
+            includeSubmitTool = false,
+            onToolActivity = { activities += it },
+            onAssistantSpeech = { speeches += it },
+            log = { _, msg -> logs += msg },
+        )
+
+        assertTrue(result is AiImportRunResult.Replied)
+        val replied = result as AiImportRunResult.Replied
+        assertEquals("重试后完整回复", replied.reply)
+        assertEquals("重试后完整思考", replied.reasoning)
+        assertEquals(1, replied.rounds)
+        assertEquals(listOf("重试后完整回复"), speeches)
+        assertEquals(
+            listOf(AiImportToolActivity.RetryingModel(attempt = 1, maxRetries = 5, delayMillis = 0L)),
+            activities,
+        )
+        assertTrue(logs.any { it.contains("[retry] attempt=1/5, delay=0ms") })
     }
 
     private class FakeChatClient(

@@ -199,6 +199,24 @@ class AiImportAgentUseCase(
                         completed = event
                     }
 
+                    is AiChatStreamEvent.Retrying -> {
+                        replyBuffer.setLength(0)
+                        reasoningBuffer.setLength(0)
+                        completed = null
+                        log(
+                            false,
+                            "[AI][round=$round][retry] attempt=${event.attempt}/${event.maxRetries}, " +
+                                "delay=${event.delayMillis}ms, reason=${event.error.message}",
+                        )
+                        onToolActivity(
+                            AiImportToolActivity.RetryingModel(
+                                attempt = event.attempt,
+                                maxRetries = event.maxRetries,
+                                delayMillis = event.delayMillis,
+                            ),
+                        )
+                    }
+
                     is AiChatStreamEvent.Failed -> {
                         failedError = event.error
                     }

@@ -114,6 +114,7 @@ data class AiChatRequest(
     val tools: List<AiTool> = emptyList(),
     val toolChoice: AiToolChoice? = null,
     val parallelToolCalls: Boolean? = null,
+    val maxRetriesOverride: Int? = null,
 ) {
     val hasImages: Boolean
         get() = messages.any { it.hasImages }
@@ -579,6 +580,13 @@ sealed interface AiChatStreamEvent {
         val usage: AiTokenUsage? = null,
         val requestId: String? = null,
         val toolCalls: List<AiToolCall> = emptyList(),
+    ) : AiChatStreamEvent
+
+    data class Retrying(
+        val attempt: Int,
+        val maxRetries: Int,
+        val delayMillis: Long,
+        val error: AiChatError,
     ) : AiChatStreamEvent
 
     data class Failed(val error: AiChatError) : AiChatStreamEvent

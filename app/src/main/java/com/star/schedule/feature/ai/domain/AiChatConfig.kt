@@ -11,6 +11,7 @@ data class AiPreferenceSnapshot(
     val selectedProviderId: String? = null,
     val selectedModelAlias: String? = null,
     val selectedReasoningEffort: AiReasoningEffort? = null,
+    val maxRetries: Int = AiRetryPolicy.DEFAULT_MAX_RETRIES,
 ) {
     /**
      * 实际生效的服务商 id：关闭匿名统计时与 `AiSettingsUiState` 一样强制屏蔽云端服务商。

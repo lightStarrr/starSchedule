@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -66,6 +67,7 @@ import com.star.schedule.core.designsystem.component.MenuEntry
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.navigationBarBottomInset
+import com.star.schedule.feature.ai.domain.AiRetryPolicy
 import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
 import java.text.NumberFormat
@@ -87,6 +89,7 @@ fun AiSettingsRoute(
         onSelectProvider = viewModel::selectProvider,
         onSelectModel = viewModel::selectModel,
         onSelectReasoningEffort = viewModel::selectReasoningEffort,
+        onSelectMaxRetries = viewModel::selectMaxRetries,
         onRefreshModels = viewModel::refreshModels,
         onRefreshUsage = viewModel::refreshUsage,
         onTestConnectivity = viewModel::testConnectivity,
@@ -104,6 +107,7 @@ private fun AiSettingsScreen(
     onSelectProvider: (String) -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectReasoningEffort: (AiReasoningEffort?) -> Unit,
+    onSelectMaxRetries: (Int) -> Unit,
     onRefreshModels: () -> Unit,
     onRefreshUsage: () -> Unit,
     onTestConnectivity: () -> Unit,
@@ -216,26 +220,32 @@ private fun AiSettingsScreen(
                                 topPadding = 24.dp,
                             )
                             SettingsGroup {
-                                // 本组行数恒定 3（模型、思考强度与连通性测试同进同出），
+                                // 本组行数恒定 4（模型、思考强度、失败自动重试与连通性测试同进同出），
                                 // 直接写字面量而不是像服务商组那样按可见行算位置
                                 ModelRow(
                                     state = state,
                                     shapeIndex = 0,
-                                    shapeCount = 3,
+                                    shapeCount = 4,
                                     onSelectModel = onSelectModel,
                                     onRefreshModels = onRefreshModels,
                                 )
                                 ReasoningRow(
                                     state = state,
                                     shapeIndex = 1,
-                                    shapeCount = 3,
+                                    shapeCount = 4,
                                     onSelectReasoningEffort = onSelectReasoningEffort,
+                                )
+                                RetryCountRow(
+                                    maxRetries = state.maxRetries,
+                                    shapeIndex = 2,
+                                    shapeCount = 4,
+                                    onSelectMaxRetries = onSelectMaxRetries,
                                 )
                                 ConnectivityTestRow(
                                     state = state,
                                     testState = connectivityTest,
-                                    shapeIndex = 2,
-                                    shapeCount = 3,
+                                    shapeIndex = 3,
+                                    shapeCount = 4,
                                     onTest = onTestConnectivity,
                                 )
                             }
@@ -481,6 +491,89 @@ private fun ModelMenu(
                         onDismiss()
                         onSelectModel(model.alias)
                     },
+                ),
+            )
+        }
+    }
+
+    AppMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        groups = listOf(entries),
+    )
+}
+
+/**
+ * 失败自动重试行：提供预设档位（不自动重试 / 1 / 3 / 5 / 10 次）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RetryCountRow(
+    maxRetries: Int,
+    shapeIndex: Int,
+    shapeCount: Int,
+    onSelectMaxRetries: (Int) -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val clampedCount = AiRetryPolicy.normalizeMaxRetries(maxRetries)
+
+    SettingsListItem(
+        title = stringResource(R.string.ai_retry_row_title),
+        supporting = retryCountLabel(clampedCount),
+        onClick = { menuExpanded = true },
+        shapeIndex = shapeIndex,
+        shapeCount = shapeCount,
+        leading = { Icon(Icons.Rounded.Replay, contentDescription = null) },
+        trailing = {
+            Box {
+                Icon(
+                    imageVector = Icons.Rounded.UnfoldMore,
+                    contentDescription = stringResource(R.string.ai_retry_menu),
+                )
+                RetryCountMenu(
+                    expanded = menuExpanded,
+                    current = clampedCount,
+                    onDismiss = { menuExpanded = false },
+                    onSelect = { count ->
+                        menuExpanded = false
+                        onSelectMaxRetries(count)
+                    },
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun retryCountLabel(count: Int): String = when (count) {
+    0 -> stringResource(R.string.ai_retry_off)
+    1 -> stringResource(R.string.ai_retry_count_one)
+    else -> stringResource(R.string.ai_retry_count_many, count)
+}
+
+@Composable
+private fun RetryCountMenu(
+    expanded: Boolean,
+    current: Int,
+    onDismiss: () -> Unit,
+    onSelect: (Int) -> Unit,
+) {
+    val entries = buildList {
+        AiRetryPolicy.PRESET_COUNTS.forEach { preset ->
+            add(
+                MenuEntry(
+                    label = retryCountLabel(preset),
+                    selected = current == preset,
+                    onClick = { onSelect(preset) },
+                ),
+            )
+        }
+        if (current !in AiRetryPolicy.PRESET_COUNTS) {
+            add(
+                MenuEntry(
+                    label = retryCountLabel(current),
+                    selected = true,
+                    onClick = onDismiss,
                 ),
             )
         }

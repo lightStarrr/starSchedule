@@ -9,18 +9,20 @@ import com.star.schedule.feature.ai.domain.AiChatResult
 import com.star.schedule.feature.ai.domain.AiChatStreamEvent
 import com.star.schedule.feature.ai.domain.AiPreferenceSnapshot
 import com.star.schedule.feature.ai.domain.AiPreferenceSource
+import com.star.schedule.feature.ai.domain.AiRetryPolicy
 import com.star.schedule.feature.ai.domain.ResolvedCloudChatOptions
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
 /**
- * 统一 AI 对话客户端：读取当前生效服务商与模型偏好，按模型能力收敛参数后路由到底层传输。
+ * 统一 AI 对话客户端：读取当前生效服务商、模型与自动重试偏好，按模型能力收敛参数后路由到底层传输。
  */
 internal class DefaultAiChatClient(
     private val preferenceSource: AiPreferenceSource,
     private val catalogProvider: CachedAiModelCatalogProvider,
     private val cloudTransport: CloudAiChatTransport,
+    private val delayFn: suspend (Long) -> Unit = { ms -> if (ms > 0L) delay(ms) },
 ) : AiChatClient {
 
     override suspend fun complete(request: AiChatRequest): AiChatResult {
@@ -28,30 +30,70 @@ internal class DefaultAiChatClient(
         if (prepared is PreparedOptions.Blocked) {
             return AiChatResult.Failure(prepared.error)
         }
-        val options = (prepared as PreparedOptions.Cloud).options
-        val result = cloudTransport.complete(request, options)
-        if (result is AiChatResult.Failure && result.error is AiChatError.ModelNotAvailable) {
-            catalogProvider.invalidate()
+        val cloud = prepared as PreparedOptions.Cloud
+        var retriesUsed = 0
+        while (true) {
+            val result = cloudTransport.complete(request, cloud.options)
+            if (result is AiChatResult.Success) {
+                return result
+            }
+            val error = (result as AiChatResult.Failure).error
+            if (error is AiChatError.ModelNotAvailable) {
+                catalogProvider.invalidate()
+            }
+            if (retriesUsed >= cloud.maxRetries || !AiRetryPolicy.isRetryable(error)) {
+                return result
+            }
+            retriesUsed++
+            delayFn(AiRetryPolicy.retryDelayMillis(retriesUsed, error))
         }
-        return result
     }
 
     override fun stream(request: AiChatRequest): Flow<AiChatStreamEvent> = flow {
         when (val prepared = prepareCloudOptions(request)) {
             is PreparedOptions.Blocked -> emit(AiChatStreamEvent.Failed(prepared.error))
             is PreparedOptions.Cloud -> {
-                emitAll(
-                    flow {
-                        cloudTransport.stream(request, prepared.options).collect { event ->
-                            if (event is AiChatStreamEvent.Failed &&
-                                event.error is AiChatError.ModelNotAvailable
-                            ) {
-                                catalogProvider.invalidate()
+                var retriesUsed = 0
+                while (true) {
+                    var attemptError: AiChatError? = null
+                    var completed = false
+                    cloudTransport.stream(request, prepared.options).collect { event ->
+                        when (event) {
+                            is AiChatStreamEvent.Failed -> {
+                                attemptError = event.error
                             }
-                            emit(event)
+
+                            is AiChatStreamEvent.Completed -> {
+                                completed = true
+                                emit(event)
+                            }
+
+                            else -> emit(event)
                         }
-                    },
-                )
+                    }
+                    if (completed) {
+                        return@flow
+                    }
+                    val error = attemptError ?: return@flow
+                    if (error is AiChatError.ModelNotAvailable) {
+                        catalogProvider.invalidate()
+                    }
+                    if (retriesUsed >= prepared.maxRetries || !AiRetryPolicy.isRetryable(error)) {
+                        emit(AiChatStreamEvent.Failed(error))
+                        return@flow
+                    }
+                    retriesUsed++
+                    val waitMs = AiRetryPolicy.retryDelayMillis(retriesUsed, error)
+                    emit(
+                        AiChatStreamEvent.Retrying(
+                            attempt = retriesUsed,
+                            maxRetries = prepared.maxRetries,
+                            delayMillis = waitMs,
+                            error = error,
+                        ),
+                    )
+                    delayFn(waitMs)
+                }
             }
         }
     }
@@ -83,7 +125,13 @@ internal class DefaultAiChatClient(
             request = request,
             catalog = catalog,
         )
-        return PreparedOptions.Cloud(resolved)
+        val maxRetries = AiRetryPolicy.normalizeMaxRetries(
+            request.maxRetriesOverride ?: prefs.maxRetries,
+        )
+        return PreparedOptions.Cloud(
+            options = resolved,
+            maxRetries = maxRetries,
+        )
     }
 
     private fun needsModelCatalog(
@@ -97,6 +145,9 @@ internal class DefaultAiChatClient(
 
     private sealed interface PreparedOptions {
         data class Blocked(val error: AiChatError) : PreparedOptions
-        data class Cloud(val options: ResolvedCloudChatOptions) : PreparedOptions
+        data class Cloud(
+            val options: ResolvedCloudChatOptions,
+            val maxRetries: Int,
+        ) : PreparedOptions
     }
 }

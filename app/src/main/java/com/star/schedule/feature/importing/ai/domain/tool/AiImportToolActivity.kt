@@ -52,6 +52,12 @@ sealed interface AiImportToolActivity {
 
     data object SubmittingTimetable : AiImportToolActivity
 
+    data class RetryingModel(
+        val attempt: Int,
+        val maxRetries: Int,
+        val delayMillis: Long,
+    ) : AiImportToolActivity
+
     data class Other(val toolName: String) : AiImportToolActivity
 }
 

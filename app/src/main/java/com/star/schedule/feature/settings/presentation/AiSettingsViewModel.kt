@@ -10,6 +10,7 @@ import com.star.schedule.feature.ai.domain.AiChatMessage
 import com.star.schedule.feature.ai.domain.AiChatRequest
 import com.star.schedule.feature.ai.domain.AiChatResult
 import com.star.schedule.feature.ai.domain.AiChatRole
+import com.star.schedule.feature.ai.domain.AiRetryPolicy
 import com.star.schedule.feature.settings.domain.AiModel
 import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiModelRepository
@@ -51,6 +52,7 @@ data class AiSettingsUiState(
     val selectedModelAlias: String? = null,
     /** null = 跟随模型默认（请求里不带 reasoning_effort）。 */
     val selectedReasoningEffort: AiReasoningEffort? = null,
+    val maxRetries: Int = AiRetryPolicy.DEFAULT_MAX_RETRIES,
     val models: AiModelUiState = AiModelUiState.Hidden,
 ) {
     /**
@@ -172,19 +174,33 @@ class AiSettingsViewModel(
 
     private val _models = MutableStateFlow<AiModelUiState>(AiModelUiState.Hidden)
 
-    val uiState: StateFlow<AiSettingsUiState> = combine(
+    private val rawPreferences = combine(
         repository.observePreference(Constants.PREF_PRIVACY_DATA_ENABLED),
         repository.observePreference(Constants.PREF_AI_PROVIDER_ID),
         repository.observePreference(Constants.PREF_AI_MODEL_ALIAS),
         repository.observePreference(Constants.PREF_AI_REASONING_EFFORT),
+        repository.observePreference(Constants.PREF_AI_MAX_RETRIES),
+    ) { dataCollection, providerId, modelAlias, effortRaw, maxRetriesRaw ->
+        RawAiPreferences(
+            dataCollection = dataCollection,
+            providerId = providerId,
+            modelAlias = modelAlias,
+            effortRaw = effortRaw,
+            maxRetriesRaw = maxRetriesRaw,
+        )
+    }
+
+    val uiState: StateFlow<AiSettingsUiState> = combine(
+        rawPreferences,
         _models,
-    ) { dataCollection, providerId, modelAlias, effortRaw, models ->
+    ) { prefs, models ->
         AiSettingsUiState(
-            cloudEnabled = Constants.isDataCollectionEnabled(dataCollection),
-            selectedProviderId = providerId?.takeIf { it != Constants.AI_PROVIDER_NONE },
-            selectedModelAlias = modelAlias?.takeIf { it.isNotEmpty() },
+            cloudEnabled = Constants.isDataCollectionEnabled(prefs.dataCollection),
+            selectedProviderId = prefs.providerId?.takeIf { it != Constants.AI_PROVIDER_NONE },
+            selectedModelAlias = prefs.modelAlias?.takeIf { it.isNotEmpty() },
             // 认不出的值（含空串）一律视为跟随默认，不崩也不误发请求
-            selectedReasoningEffort = AiReasoningEffort.fromWire(effortRaw),
+            selectedReasoningEffort = AiReasoningEffort.fromWire(prefs.effortRaw),
+            maxRetries = AiRetryPolicy.parseMaxRetries(prefs.maxRetriesRaw),
             models = models,
         )
     }.stateIn(
@@ -286,6 +302,14 @@ class AiSettingsViewModel(
         }
     }
 
+    /** 配置模型请求失败后的自动重试次数（范围 0..10，默认 5）。 */
+    fun selectMaxRetries(count: Int) {
+        val normalized = AiRetryPolicy.normalizeMaxRetries(count)
+        viewModelScope.launch {
+            repository.setPreference(Constants.PREF_AI_MAX_RETRIES, normalized.toString())
+        }
+    }
+
     /** 只在拉取失败时由界面触发，避免连点重复请求。 */
     fun refreshModels() {
         // 只有失败态才值得重试：列表已就绪时重复点行不该再打一次网络
@@ -326,6 +350,8 @@ class AiSettingsViewModel(
                                 content = CONNECTIVITY_TEST_PROMPT,
                             ),
                         ),
+                        // 连通性测试测量单次往返可达性与延迟，不在失败时静默叠加多轮重试等待
+                        maxRetriesOverride = 0,
                     ),
                 )
             } catch (cancel: CancellationException) {
@@ -394,6 +420,14 @@ class AiSettingsViewModel(
         const val CONNECTIVITY_TEST_PROMPT = "请只回复 OK，不要包含其他任何内容。"
     }
 }
+
+private data class RawAiPreferences(
+    val dataCollection: String?,
+    val providerId: String?,
+    val modelAlias: String?,
+    val effortRaw: String?,
+    val maxRetriesRaw: String?,
+)
 
 internal fun formatConnectivityReply(raw: String): String {
     val collapsed = raw.trim().replace(Regex("\\s+"), " ")

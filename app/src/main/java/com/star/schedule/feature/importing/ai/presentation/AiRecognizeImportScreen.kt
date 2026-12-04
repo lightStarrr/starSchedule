@@ -982,6 +982,13 @@ private fun resolveToolActivityText(activity: AiImportToolActivity?): String? {
         AiImportToolActivity.SubmittingTimetable ->
             stringResource(R.string.ai_recognize_tool_submitting_timetable)
 
+        is AiImportToolActivity.RetryingModel ->
+            stringResource(
+                R.string.ai_recognize_tool_retrying,
+                activity.attempt,
+                activity.maxRetries,
+            )
+
         is AiImportToolActivity.Other ->
             stringResource(R.string.ai_recognize_tool_generic)
     }

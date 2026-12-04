@@ -45,6 +45,9 @@ object Constants {
      * 服务端只对 `reasoning.mode = effort` 的模型接受这个字段，别的一律 400。
      */
     const val PREF_AI_REASONING_EFFORT = "ai_reasoning_effort"
+
+    /** AI 模型请求失败后的最大自动重试次数（0–10，缺省为 5）。 */
+    const val PREF_AI_MAX_RETRIES = "ai_max_retries"
     const val PREF_TIMETABLE_WALLPAPER_PREFIX = "timetable_wallpaper_"
 
     /** 最近用过的壁纸列表（跨课表共享，最新在前），值是 JSON 数组。 */

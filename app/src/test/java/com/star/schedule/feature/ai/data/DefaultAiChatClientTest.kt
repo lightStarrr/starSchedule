@@ -34,9 +34,12 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,11 +217,131 @@ class DefaultAiChatClientTest {
         assertEquals(2, chatCalls)
     }
 
+    @Test
+    fun `complete retries transient failures with immediate then 5s backoff and respects maxRetries and non-retryable errors`() = runTest {
+        val prefs = MutableStateFlow(
+            AiPreferenceSnapshot(
+                cloudEnabled = true,
+                selectedProviderId = Constants.AI_PROVIDER_CLOUD,
+                maxRetries = 5,
+            ),
+        )
+        val recordedDelays = mutableListOf<Long>()
+        var attempts = 0
+        var mode = "fail_twice_then_ok"
+        val client = buildClient(
+            prefs = prefs,
+            modelRepo = FakeModelRepo { Result.success(sampleCatalog) },
+            transport = { req ->
+                attempts++
+                when (mode) {
+                    "fail_twice_then_ok" -> if (attempts <= 2) {
+                        responseOf(req, 502, errorBody("UPSTREAM_ERROR", "上游繁忙 #$attempts"))
+                    } else {
+                        responseOf(req, 200, successCompletionBody)
+                    }
+
+                    "always_503" -> responseOf(req, 503, errorBody("UPSTREAM_ERROR", "服务暂不可用"))
+                    "quota_exceeded" -> responseOf(req, 429, errorBody("AI_QUOTA_EXCEEDED", "今日额度已用尽"))
+                    else -> responseOf(req, 200, successCompletionBody)
+                }
+            },
+            delayRecorder = recordedDelays,
+        )
+
+        // 前 2 次 502，第 3 次成功 → 触发 2 次重试，等待时长依次为 0ms、5000ms
+        val recovered = client.complete(sampleRequest())
+        assertTrue(recovered is AiChatResult.Success)
+        assertEquals(3, attempts)
+        assertEquals(listOf(0L, 5_000L), recordedDelays)
+
+        // maxRetries = 0 时不自动重试
+        attempts = 0
+        recordedDelays.clear()
+        mode = "always_503"
+        prefs.value = prefs.value.copy(maxRetries = 0)
+        val noRetryResult = client.complete(sampleRequest())
+        assertTrue((noRetryResult as AiChatResult.Failure).error is AiChatError.UpstreamError)
+        assertEquals(1, attempts)
+        assertTrue(recordedDelays.isEmpty())
+
+        // maxRetries = 2 时最多重试 2 次（共 3 次请求），耗尽后返回最后一次错误
+        attempts = 0
+        recordedDelays.clear()
+        prefs.value = prefs.value.copy(maxRetries = 2)
+        val exhaustedResult = client.complete(sampleRequest())
+        assertTrue((exhaustedResult as AiChatResult.Failure).error is AiChatError.UpstreamError)
+        assertEquals(3, attempts)
+        assertEquals(listOf(0L, 5_000L), recordedDelays)
+
+        // 不可重试错误（如今日额度耗尽）即使 maxRetries = 10 也立即终止
+        attempts = 0
+        recordedDelays.clear()
+        mode = "quota_exceeded"
+        prefs.value = prefs.value.copy(maxRetries = 10)
+        val nonRetryableResult = client.complete(sampleRequest())
+        assertTrue((nonRetryableResult as AiChatResult.Failure).error is AiChatError.QuotaExceeded)
+        assertEquals(1, attempts)
+        assertTrue(recordedDelays.isEmpty())
+    }
+
+    @Test
+    fun `stream emits Retrying event with stepped backoff and recovers after interrupted SSE`() = runTest {
+        val prefs = MutableStateFlow(
+            AiPreferenceSnapshot(
+                cloudEnabled = true,
+                selectedProviderId = Constants.AI_PROVIDER_CLOUD,
+                maxRetries = 5,
+            ),
+        )
+        val recordedDelays = mutableListOf<Long>()
+        var streamCalls = 0
+        val client = buildClient(
+            prefs = prefs,
+            modelRepo = FakeModelRepo { Result.success(sampleCatalog) },
+            transport = { req ->
+                streamCalls++
+                when (streamCalls) {
+                    1 -> sseResponse(
+                        req,
+                        "data: {\"id\":\"s1\",\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"残缺\"}}]}\n\n",
+                    )
+
+                    2 -> responseOf(req, 502, errorBody("UPSTREAM_ERROR", "网关抖动"))
+
+                    else -> sseResponse(
+                        req,
+                        buildString {
+                            append("data: {\"id\":\"s3\",\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"完整回复\"},\"finish_reason\":\"stop\"}]}\n\n")
+                            append("data: [DONE]\n\n")
+                        },
+                    )
+                }
+            },
+            delayRecorder = recordedDelays,
+        )
+
+        val events = client.stream(sampleRequest()).toList()
+        val retryingEvents = events.filterIsInstance<AiChatStreamEvent.Retrying>()
+        assertEquals(3, streamCalls)
+        assertEquals(2, retryingEvents.size)
+        assertEquals(1, retryingEvents[0].attempt)
+        assertEquals(5, retryingEvents[0].maxRetries)
+        assertEquals(0L, retryingEvents[0].delayMillis)
+        assertTrue(retryingEvents[0].error is AiChatError.StreamInterrupted)
+        assertEquals(2, retryingEvents[1].attempt)
+        assertEquals(5_000L, retryingEvents[1].delayMillis)
+        assertTrue(retryingEvents[1].error is AiChatError.UpstreamError)
+        assertEquals(listOf(0L, 5_000L), recordedDelays)
+        assertTrue(events.last() is AiChatStreamEvent.Completed)
+    }
+
     private fun TestScope.buildClient(
         prefs: MutableStateFlow<AiPreferenceSnapshot>,
         modelRepo: AiModelRepository,
         transport: (Request) -> Response,
         clockNanos: () -> Long = { 0L },
+        delayRecorder: MutableList<Long>? = null,
     ): DefaultAiChatClient {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val apiClient = ApiClient(
@@ -247,6 +370,7 @@ class DefaultAiChatClientTest {
                 ioDispatcher = dispatcher,
                 watchdogDispatcher = dispatcher,
             ),
+            delayFn = { ms -> delayRecorder?.add(ms) },
         )
     }
 
@@ -277,4 +401,13 @@ class DefaultAiChatClientTest {
 
     private val successCompletionBody =
         """{"id":"1","model":"deepseek-chat","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"""
+
+    private fun sseResponse(request: Request, sseBody: String): Response = Response.Builder()
+        .request(request)
+        .protocol(Protocol.HTTP_1_1)
+        .code(200)
+        .message("OK")
+        .header("Content-Type", "text/event-stream; charset=utf-8")
+        .body(sseBody.toResponseBody("text/event-stream".toMediaType()))
+        .build()
 }

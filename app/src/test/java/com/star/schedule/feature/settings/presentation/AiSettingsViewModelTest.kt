@@ -441,6 +441,7 @@ class AiSettingsViewModelTest {
         val sent = requireNotNull(chatClient.requests.singleOrNull())
         assertEquals(AiChatRole.User, sent.messages.single().role)
         assertTrue(sent.messages.single().content.contains("OK"))
+        assertEquals(0, sent.maxRetriesOverride)
         assertEquals(
             AiConnectivityTestUiState.Success(reply = "OK", latencyMillis = 145L),
             viewModel.connectivityTest.value,
@@ -511,6 +512,39 @@ class AiSettingsViewModelTest {
         viewModel.testConnectivity()
         advanceUntilIdle()
         assertTrue(chatClient.requests.isEmpty())
+    }
+
+    @Test
+    fun `maxRetries defaults to 5, normalizes invalid values and persists clamped selection`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val state = collectState(viewModel)
+        advanceUntilIdle()
+
+        assertEquals(5, state.value.maxRetries)
+
+        settings.set(Constants.PREF_AI_MAX_RETRIES, "not_a_number")
+        advanceUntilIdle()
+        assertEquals(5, state.value.maxRetries)
+
+        viewModel.selectMaxRetries(0)
+        advanceUntilIdle()
+        assertEquals("0", settings.value(Constants.PREF_AI_MAX_RETRIES))
+        assertEquals(0, state.value.maxRetries)
+
+        viewModel.selectMaxRetries(8)
+        advanceUntilIdle()
+        assertEquals("8", settings.value(Constants.PREF_AI_MAX_RETRIES))
+        assertEquals(8, state.value.maxRetries)
+
+        viewModel.selectMaxRetries(99)
+        advanceUntilIdle()
+        assertEquals("10", settings.value(Constants.PREF_AI_MAX_RETRIES))
+        assertEquals(10, state.value.maxRetries)
+
+        viewModel.selectMaxRetries(-5)
+        advanceUntilIdle()
+        assertEquals("0", settings.value(Constants.PREF_AI_MAX_RETRIES))
+        assertEquals(0, state.value.maxRetries)
     }
 
     @Test

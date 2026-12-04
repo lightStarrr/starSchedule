@@ -286,6 +286,11 @@
     <string name="ai_connectivity_test_success_no_reply">连接正常 · %1$d ms</string>
     <string name="ai_connectivity_test_failed">测试失败 · %1$s</string>
     <string name="ai_connectivity_test_action">开始连通性测试</string>
+    <string name="ai_retry_row_title">失败自动重试</string>
+    <string name="ai_retry_menu">选择重试次数</string>
+    <string name="ai_retry_off">不自动重试</string>
+    <string name="ai_retry_count_one">1 次</string>
+    <string name="ai_retry_count_many">%1$d 次</string>
     <string name="update_entry_title">软件更新</string>
     <string name="update_latest_version">已是最新版</string>
     <string name="update_checking">正在检查更新…</string>
@@ -485,6 +490,7 @@
     <string name="ai_recognize_tool_reading_template_named">查看%1$s作息模板</string>
     <string name="ai_recognize_tool_asking_user">等待你的回复</string>
     <string name="ai_recognize_tool_submitting_timetable">整理课表结果</string>
+    <string name="ai_recognize_tool_retrying">请求波动，正在重试（%1$d/%2$d）</string>
     <string name="ai_recognize_tool_generic">正在处理</string>
     <string name="ai_recognize_question_custom_input">自己输入…</string>
     <string name="ai_recognize_question_add_note">补充说明…</string>

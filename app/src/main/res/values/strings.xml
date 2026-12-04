@@ -286,6 +286,11 @@
     <string name="ai_connectivity_test_success_no_reply">Connected · %1$d ms</string>
     <string name="ai_connectivity_test_failed">Test failed · %1$s</string>
     <string name="ai_connectivity_test_action">Run connectivity test</string>
+    <string name="ai_retry_row_title">Auto-retry on failure</string>
+    <string name="ai_retry_menu">Choose retry count</string>
+    <string name="ai_retry_off">Do not retry</string>
+    <string name="ai_retry_count_one">1 time</string>
+    <string name="ai_retry_count_many">%1$d times</string>
     <string name="update_entry_title">Software update</string>
     <string name="update_latest_version">Up to date</string>
     <string name="update_checking">Checking for updates…</string>
@@ -485,6 +490,7 @@
     <string name="ai_recognize_tool_reading_template_named">Reading %1$s template…</string>
     <string name="ai_recognize_tool_asking_user">Waiting for your reply</string>
     <string name="ai_recognize_tool_submitting_timetable">Organizing schedule…</string>
+    <string name="ai_recognize_tool_retrying">Retrying request (%1$d/%2$d)…</string>
     <string name="ai_recognize_tool_generic">Processing…</string>
     <string name="ai_recognize_question_custom_input">Type a reply…</string>
     <string name="ai_recognize_question_add_note">Add a note…</string>
