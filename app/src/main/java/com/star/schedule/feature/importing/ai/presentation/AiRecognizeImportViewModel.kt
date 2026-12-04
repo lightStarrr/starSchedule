@@ -13,6 +13,7 @@ import com.star.schedule.feature.importing.ai.domain.AiImportAgentUseCase
 import com.star.schedule.feature.importing.ai.domain.AiImportRunResult
 import com.star.schedule.feature.importing.ai.domain.AiImportSystemPrompt
 import com.star.schedule.feature.importing.ai.domain.tool.AiAskUserRequest
+import com.star.schedule.feature.importing.ai.domain.tool.AiAttachmentToolbox
 import com.star.schedule.feature.importing.ai.domain.tool.AiImportToolActivity
 import com.star.schedule.feature.importing.ai.domain.tool.AiLessonTimeTemplateReader
 import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface AiOrbitCaption {
@@ -63,10 +65,29 @@ sealed interface AiRecognizeRunUiState {
     ) : AiRecognizeRunUiState
 }
 
+/**
+ * AI 识别导入页草稿与舞台阶段状态，由 ViewModel 持有以跨横竖屏旋转完整保留。
+ */
+data class AiRecognizeDraftUiState(
+    val inOrbitStage: Boolean = false,
+    val hasPlayedIntro: Boolean = false,
+    val inputText: String = "",
+    val attachments: List<FloatingAttachmentItem> = emptyList(),
+    val nextAttachmentId: Long = 1L,
+    val terminalToastToken: Long = 0L,
+)
+
+data class RoundLimitPrompt(
+    val question: String,
+    val continueLabel: String,
+    val stopLabel: String,
+)
+
 class AiRecognizeImportViewModel(
-    private val appContext: Context,
     private val chatClient: AiChatClient,
     private val templateReader: AiLessonTimeTemplateReader,
+    private val toolboxFactory: (List<AiAttachmentInput>) -> AiAttachmentToolbox,
+    private val roundLimitPromptBuilder: (completedRounds: Int, extensionStep: Int) -> RoundLimitPrompt,
     private val log: (isError: Boolean, message: String) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
@@ -75,15 +96,49 @@ class AiRecognizeImportViewModel(
     private val _uiState = MutableStateFlow<AiRecognizeRunUiState>(AiRecognizeRunUiState.Idle)
     val uiState: StateFlow<AiRecognizeRunUiState> = _uiState.asStateFlow()
 
+    private val _draftState = MutableStateFlow(AiRecognizeDraftUiState())
+    val draftState: StateFlow<AiRecognizeDraftUiState> = _draftState.asStateFlow()
+
     private var activeJob: Job? = null
     private var pendingAnswerDeferred: CompletableDeferred<String>? = null
     private var runToken = 0L
     private var questionIdSeq = 0L
+    private var toastTokenSeq = 0L
     private var attachmentItemIdsByToolId: Map<String, Long> = emptyMap()
     private val captionScheduler = AiOrbitCaptionScheduler(
         scope = viewModelScope,
         onEmit = ::onCaptionEmitted,
     )
+
+    fun markIntroPlayed() {
+        _draftState.update { if (it.hasPlayedIntro) it else it.copy(hasPlayedIntro = true) }
+    }
+
+    fun updateInputText(text: String) {
+        _draftState.update { it.copy(inputText = text) }
+    }
+
+    fun addAttachments(additions: List<FloatingAttachmentItem>, nextId: Long) {
+        if (additions.isEmpty()) return
+        _draftState.update {
+            it.copy(
+                attachments = it.attachments + additions,
+                nextAttachmentId = nextId,
+            )
+        }
+    }
+
+    fun removeAttachment(attachmentId: Long) {
+        _draftState.update {
+            it.copy(attachments = it.attachments.filterNot { item -> item.id == attachmentId })
+        }
+    }
+
+    fun consumeTerminalToast(token: Long) {
+        _draftState.update {
+            if (it.terminalToastToken == token) it.copy(terminalToastToken = 0L) else it
+        }
+    }
 
     /**
      * 启动 AI 课表识别多轮对话，支持工具调用与挂起等待用户补充确认。
@@ -93,6 +148,15 @@ class AiRecognizeImportViewModel(
         attachments: List<FloatingAttachmentItem>,
     ) {
         val sessionToken = ++runToken
+        _draftState.update {
+            it.copy(
+                inOrbitStage = true,
+                hasPlayedIntro = true,
+                inputText = userInput,
+                attachments = attachments,
+                terminalToastToken = 0L,
+            )
+        }
         activeJob?.cancel()
         captionScheduler.reset()
         pendingAnswerDeferred?.cancel()
@@ -115,10 +179,7 @@ class AiRecognizeImportViewModel(
             idMapping[toolAttachmentId] = item.id
         }
         attachmentItemIdsByToolId = idMapping
-        val toolbox = AndroidAiAttachmentToolbox(
-            context = appContext,
-            inputs = mappedInputs,
-        )
+        val toolbox = toolboxFactory(mappedInputs)
 
         _uiState.value = AiRecognizeRunUiState.Running()
         log(false, "[START] 开始 AI 课表识别对话（已启用系统提示词与实时 ask_user 交互问答），附件数=${mappedInputs.size}")
@@ -134,27 +195,18 @@ class AiRecognizeImportViewModel(
                             awaitUserQuestion(request)
                         },
                         onRoundLimitReached = { completedRounds, extensionStep ->
-                            val continueLabel = appContext.getString(
-                                R.string.ai_recognize_round_limit_continue,
-                                extensionStep,
-                            )
-                            val stopLabel = appContext.getString(R.string.ai_recognize_round_limit_stop)
-                            val question = appContext.getString(
-                                R.string.ai_recognize_round_limit_question,
-                                completedRounds,
-                                extensionStep,
-                            )
+                            val prompt = roundLimitPromptBuilder(completedRounds, extensionStep)
                             val answer = awaitUserQuestion(
                                 AiAskUserRequest(
-                                    question = question,
-                                    options = listOf(continueLabel, stopLabel),
+                                    question = prompt.question,
+                                    options = listOf(prompt.continueLabel, prompt.stopLabel),
                                     allowMultiple = false,
                                 ),
                             )
                             isRoundLimitContinueAnswer(
                                 answer = answer,
-                                continueOptionLabel = continueLabel,
-                                stopOptionLabel = stopLabel,
+                                continueOptionLabel = prompt.continueLabel,
+                                stopOptionLabel = prompt.stopLabel,
                             )
                         },
                         systemPrompt = AiImportSystemPrompt.build(),
@@ -177,6 +229,7 @@ class AiRecognizeImportViewModel(
                         val finalSpeech = AiImportAgentUseCase.sanitizeAssistantSpeech(result.reply)
                         val finalCaption = captionScheduler.finishWithSpeech(finalSpeech)
                         log(false, "[DONE] 对话结束，共 ${result.rounds} 轮")
+                        _draftState.update { it.copy(terminalToastToken = ++toastTokenSeq) }
                         _uiState.value = AiRecognizeRunUiState.Done(
                             rounds = result.rounds,
                             replyPreview = result.reply.trim(),
@@ -188,6 +241,7 @@ class AiRecognizeImportViewModel(
                         val finalSpeech = AiImportAgentUseCase.sanitizeAssistantSpeech(result.reply)
                         val finalCaption = captionScheduler.finishWithSpeech(finalSpeech)
                         log(false, "[DONE] 已提交结构化结果，共 ${result.rounds} 轮")
+                        _draftState.update { it.copy(terminalToastToken = ++toastTokenSeq) }
                         _uiState.value = AiRecognizeRunUiState.Done(
                             rounds = result.rounds,
                             replyPreview = result.reply.trim(),
@@ -199,11 +253,13 @@ class AiRecognizeImportViewModel(
                         captionScheduler.reset()
                         attachmentItemIdsByToolId = emptyMap()
                         log(false, "[STOP] 已按用户选择停止识别（共 ${result.rounds} 轮）")
+                        _draftState.update { it.copy(inOrbitStage = false, terminalToastToken = 0L) }
                         _uiState.value = AiRecognizeRunUiState.Idle
                     }
 
                     is AiImportRunResult.Failed -> {
                         captionScheduler.preemptForQuestion()
+                        _draftState.update { it.copy(terminalToastToken = ++toastTokenSeq) }
                         _uiState.value = AiRecognizeRunUiState.Error(
                             message = result.error.message,
                             orbitCaption = captionScheduler.current,
@@ -240,6 +296,7 @@ class AiRecognizeImportViewModel(
         activeJob?.cancel()
         activeJob = null
         attachmentItemIdsByToolId = emptyMap()
+        _draftState.update { it.copy(inOrbitStage = false, terminalToastToken = 0L) }
         _uiState.value = AiRecognizeRunUiState.Idle
     }
 
@@ -344,9 +401,28 @@ class AiRecognizeImportViewModelFactory(
         if (modelClass.isAssignableFrom(AiRecognizeImportViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
             return AiRecognizeImportViewModel(
-                appContext = appContext,
                 chatClient = chatClient,
                 templateReader = templateReader,
+                toolboxFactory = { inputs ->
+                    AndroidAiAttachmentToolbox(
+                        context = appContext,
+                        inputs = inputs,
+                    )
+                },
+                roundLimitPromptBuilder = { completedRounds, extensionStep ->
+                    RoundLimitPrompt(
+                        question = appContext.getString(
+                            R.string.ai_recognize_round_limit_question,
+                            completedRounds,
+                            extensionStep,
+                        ),
+                        continueLabel = appContext.getString(
+                            R.string.ai_recognize_round_limit_continue,
+                            extensionStep,
+                        ),
+                        stopLabel = appContext.getString(R.string.ai_recognize_round_limit_stop),
+                    )
+                },
                 log = ::writeChunkedLog,
             ) as T
         }

@@ -54,7 +54,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,8 +122,15 @@ fun AiRecognizeImportRoute(
     onBack: () -> Unit,
 ) {
     val runState by viewModel.uiState.collectAsStateWithLifecycle()
+    val draftState by viewModel.draftState.collectAsStateWithLifecycle()
     AiRecognizeImportScreen(
         runState = runState,
+        draftState = draftState,
+        onMarkIntroPlayed = viewModel::markIntroPlayed,
+        onInputTextChange = viewModel::updateInputText,
+        onAddAttachments = viewModel::addAttachments,
+        onRemoveAttachment = viewModel::removeAttachment,
+        onConsumeTerminalToast = viewModel::consumeTerminalToast,
         onStartRecognition = viewModel::startRecognition,
         onAnswerQuestion = viewModel::answerPendingQuestion,
         onCancelRecognition = viewModel::cancelRecognition,
@@ -141,6 +147,12 @@ private enum class AiRecognizeStage {
 @Composable
 private fun AiRecognizeImportScreen(
     runState: AiRecognizeRunUiState,
+    draftState: AiRecognizeDraftUiState,
+    onMarkIntroPlayed: () -> Unit,
+    onInputTextChange: (String) -> Unit,
+    onAddAttachments: (List<FloatingAttachmentItem>, Long) -> Unit,
+    onRemoveAttachment: (Long) -> Unit,
+    onConsumeTerminalToast: (Long) -> Unit,
     onStartRecognition: (String, List<FloatingAttachmentItem>) -> Unit,
     onAnswerQuestion: (String) -> Unit,
     onCancelRecognition: () -> Unit,
@@ -152,34 +164,37 @@ private fun AiRecognizeImportScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var stage by remember { mutableStateOf(AiRecognizeStage.Input) }
-    var hasPlayedIntro by remember { mutableStateOf(false) }
-    var inputText by remember { mutableStateOf("") }
+    val stage = if (draftState.inOrbitStage) {
+        AiRecognizeStage.Orbiting
+    } else {
+        AiRecognizeStage.Input
+    }
+    val hasPlayedIntro = draftState.hasPlayedIntro
+    val inputText = draftState.inputText
+    val attachments = draftState.attachments
+    val nextAttachmentId = draftState.nextAttachmentId
+    val currentAttachments by rememberUpdatedState(attachments)
+    val currentNextAttachmentId by rememberUpdatedState(nextAttachmentId)
     var inputFocused by remember { mutableStateOf(false) }
-    var attachments by remember { mutableStateOf<List<FloatingAttachmentItem>>(emptyList()) }
-    var nextAttachmentId by remember { mutableLongStateOf(1L) }
 
     val handleBack: () -> Unit = {
         if (stage == AiRecognizeStage.Orbiting) {
             onCancelRecognition()
-            stage = AiRecognizeStage.Input
         } else {
             onBack()
         }
     }
     BackHandler(enabled = stage == AiRecognizeStage.Orbiting) {
         onCancelRecognition()
-        stage = AiRecognizeStage.Input
     }
 
-    LaunchedEffect(runState) {
+    LaunchedEffect(runState, draftState.terminalToastToken, stage) {
         if (stage != AiRecognizeStage.Orbiting) return@LaunchedEffect
+        val toastToken = draftState.terminalToastToken
+        if (toastToken == 0L) return@LaunchedEffect
         when (runState) {
-            AiRecognizeRunUiState.Idle -> {
-                stage = AiRecognizeStage.Input
-            }
-
             is AiRecognizeRunUiState.Done -> {
+                onConsumeTerminalToast(toastToken)
                 Toast.makeText(
                     context,
                     context.getString(R.string.ai_recognize_log_done, runState.rounds),
@@ -188,6 +203,7 @@ private fun AiRecognizeImportScreen(
             }
 
             is AiRecognizeRunUiState.Error -> {
+                onConsumeTerminalToast(toastToken)
                 Toast.makeText(
                     context,
                     context.getString(R.string.ai_recognize_log_failed, runState.message),
@@ -195,7 +211,9 @@ private fun AiRecognizeImportScreen(
                 ).show()
             }
 
-            is AiRecognizeRunUiState.Running -> Unit
+            AiRecognizeRunUiState.Idle,
+            is AiRecognizeRunUiState.Running,
+                -> Unit
         }
     }
 
@@ -203,9 +221,10 @@ private fun AiRecognizeImportScreen(
         contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_FLOATING_ATTACHMENTS),
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        val existingUris = attachments.mapNotNullTo(HashSet()) { it.uri }
-        val usedSlots = attachments.mapTo(HashSet()) { it.slotIndex }
-        val remainingCapacity = (MAX_FLOATING_ATTACHMENTS - attachments.size).coerceAtLeast(0)
+        val existingAttachments = currentAttachments
+        val existingUris = existingAttachments.mapNotNullTo(HashSet()) { it.uri }
+        val usedSlots = existingAttachments.mapTo(HashSet()) { it.slotIndex }
+        val remainingCapacity = (MAX_FLOATING_ATTACHMENTS - existingAttachments.size).coerceAtLeast(0)
         if (remainingCapacity == 0) {
             Toast.makeText(
                 context,
@@ -216,7 +235,7 @@ private fun AiRecognizeImportScreen(
         }
 
         val additions = mutableListOf<FloatingAttachmentItem>()
-        var currentId = nextAttachmentId
+        var currentId = currentNextAttachmentId
         var truncatedByLimit = false
         for (uri in uris) {
             if (!existingUris.add(uri)) continue
@@ -233,8 +252,7 @@ private fun AiRecognizeImportScreen(
             )
         }
         if (additions.isNotEmpty()) {
-            nextAttachmentId = currentId
-            attachments = attachments + additions
+            onAddAttachments(additions, currentId)
         }
         if (truncatedByLimit) {
             Toast.makeText(
@@ -253,12 +271,13 @@ private fun AiRecognizeImportScreen(
             val resolvedDocs = withContext(Dispatchers.IO) {
                 uris.map { uri -> querySupportedDocument(context, uri) }
             }
-            val existingUris = attachments.mapNotNullTo(HashSet()) { it.uri }
-            val usedSlots = attachments.mapTo(HashSet()) { it.slotIndex }
-            val remainingCapacity = (MAX_FLOATING_ATTACHMENTS - attachments.size).coerceAtLeast(0)
+            val existingAttachments = currentAttachments
+            val existingUris = existingAttachments.mapNotNullTo(HashSet()) { it.uri }
+            val usedSlots = existingAttachments.mapTo(HashSet()) { it.slotIndex }
+            val remainingCapacity = (MAX_FLOATING_ATTACHMENTS - existingAttachments.size).coerceAtLeast(0)
 
             val additions = mutableListOf<FloatingAttachmentItem>()
-            var currentId = nextAttachmentId
+            var currentId = currentNextAttachmentId
             var hasUnsupported = false
             var truncatedByLimit = false
 
@@ -284,8 +303,7 @@ private fun AiRecognizeImportScreen(
             }
 
             if (additions.isNotEmpty()) {
-                nextAttachmentId = currentId
-                attachments = attachments + additions
+                onAddAttachments(additions, currentId)
             }
             when {
                 hasUnsupported -> Toast.makeText(
@@ -303,24 +321,33 @@ private fun AiRecognizeImportScreen(
         }
     }
 
-    val avatarFloat = remember { Animatable(if (animationsEnabled) 0f else 1f) }
-    val fieldExpand = remember { Animatable(if (animationsEnabled) 0f else 1f) }
-    val buttonEnter = remember { Animatable(if (animationsEnabled) 0f else 1f) }
-    var auroraRevealed by remember { mutableStateOf(!animationsEnabled) }
+    val settledRestTarget = if (stage == AiRecognizeStage.Input) 1f else 0f
+    val startAtRest = !animationsEnabled || hasPlayedIntro
+    val avatarFloat = remember { Animatable(if (startAtRest) settledRestTarget else 0f) }
+    val fieldExpand = remember { Animatable(if (startAtRest) settledRestTarget else 0f) }
+    val buttonEnter = remember { Animatable(if (startAtRest) settledRestTarget else 0f) }
+    var auroraRevealed by remember {
+        mutableStateOf(!animationsEnabled || hasPlayedIntro || stage == AiRecognizeStage.Orbiting)
+    }
+    var lastAnimatedStage by remember {
+        mutableStateOf(if (hasPlayedIntro) stage else null)
+    }
 
     LaunchedEffect(stage, animationsEnabled) {
-        if (!animationsEnabled) {
-            val target = if (stage == AiRecognizeStage.Input) 1f else 0f
+        val target = if (stage == AiRecognizeStage.Input) 1f else 0f
+        if (!animationsEnabled || lastAnimatedStage == stage) {
             avatarFloat.snapTo(target)
             fieldExpand.snapTo(target)
             buttonEnter.snapTo(target)
             auroraRevealed = true
-            hasPlayedIntro = true
+            onMarkIntroPlayed()
+            lastAnimatedStage = stage
             return@LaunchedEffect
         }
+        val isInitialIntro = !hasPlayedIntro && lastAnimatedStage == null
+        lastAnimatedStage = stage
         when (stage) {
             AiRecognizeStage.Input -> {
-                val isInitialIntro = !hasPlayedIntro
                 if (!isInitialIntro) {
                     auroraRevealed = true
                 }
@@ -355,11 +382,11 @@ private fun AiRecognizeImportScreen(
                         )
                     }
                 }
-                hasPlayedIntro = true
+                onMarkIntroPlayed()
             }
 
             AiRecognizeStage.Orbiting -> {
-                hasPlayedIntro = true
+                onMarkIntroPlayed()
                 auroraRevealed = true
                 coroutineScope {
                     launch {
@@ -660,7 +687,7 @@ private fun AiRecognizeImportScreen(
                 val selectedFileCount = attachments.count { it is FloatingAttachmentItem.Document }
                 AiInputCard(
                     value = inputText,
-                    onValueChange = { inputText = it },
+                    onValueChange = onInputTextChange,
                     enabled = stage == AiRecognizeStage.Input,
                     focused = inputFocused,
                     onFocusChanged = { inputFocused = it },
@@ -714,7 +741,6 @@ private fun AiRecognizeImportScreen(
                 CookieActionButton(
                     onClick = {
                         focusManager.clearFocus()
-                        stage = AiRecognizeStage.Orbiting
                         onStartRecognition(inputText, attachments)
                     },
                     actionContentDescription = stringResource(R.string.ai_recognize_continue),
@@ -748,9 +774,7 @@ private fun AiRecognizeImportScreen(
                         itemOffsetProviders[itemId] = provider
                     }
                 },
-                onRemoveItem = { attachmentId ->
-                    attachments = attachments.filterNot { it.id == attachmentId }
-                },
+                onRemoveItem = onRemoveAttachment,
             )
 
             Box(

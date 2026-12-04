@@ -36,6 +36,15 @@ class ReminderActivity : ComponentActivity() {
             this,
             ReminderSettingsViewModelFactory(settingsRepository),
         )[ReminderSettingsViewModel::class.java]
+        permissionGate.registerAction(NotificationPermissionGate.ACTION_ENABLE_REMINDER) {
+            viewModel.setReminderEnabled(true)
+        }
+        permissionGate.registerAction(NotificationPermissionGate.ACTION_SEND_TEST_NOTIFICATION) {
+            viewModel.sendTestNotification()
+        }
+        permissionGate.registerAction(NotificationPermissionGate.ACTION_SCHEDULE_TEST_REMINDER) {
+            viewModel.scheduleTestReminder()
+        }
 
         setContent {
             StarScheduleTheme(dynamicColor = true) {

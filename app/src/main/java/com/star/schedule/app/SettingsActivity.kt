@@ -33,6 +33,9 @@ class SettingsActivity : ComponentActivity() {
             this,
             SettingsViewModelFactory(settingsRepository),
         )[SettingsViewModel::class.java]
+        permissionGate.registerAction(NotificationPermissionGate.ACTION_ENABLE_REMINDER) {
+            settingsViewModel.setReminderEnabled(true)
+        }
 
         setContent {
             StarScheduleTheme(dynamicColor = true) {

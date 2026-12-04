@@ -51,6 +51,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -646,8 +647,9 @@ private fun FloatingAttachmentCard(
     }
 
     val slot = INPUT_ORBIT_SLOTS[item.slotIndex.coerceIn(0, INPUT_ORBIT_SLOTS.lastIndex)]
+    var hasEnteredBefore by rememberSaveable(item.id) { mutableStateOf(false) }
     val position = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    val enterProgress = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val enterProgress = remember { Animatable(if (!animationsEnabled || hasEnteredBefore) 1f else 0f) }
     val exitProgress = remember { Animatable(1f) }
     var hasHandedOffToInput by remember { mutableStateOf(orbitMode == FloatingOrbitMode.Input) }
     if (orbitMode == FloatingOrbitMode.Surround && hasHandedOffToInput) {
@@ -706,10 +708,12 @@ private fun FloatingAttachmentCard(
         try {
             if (orbitMode == FloatingOrbitMode.Surround) {
                 hasHandedOffToInput = false
-                // Surround 态的位移由极坐标绕行与软磁力气泡场统一驱动；此处仅负责首次出现的入场缩放透明度
-                if (!currentAnimationsEnabled) {
+                // Surround 态的位移由极坐标绕行与软磁力气泡场统一驱动；已入场过的卡片在旋转后直接保持显示
+                if (!currentAnimationsEnabled || hasEnteredBefore) {
+                    hasEnteredBefore = true
                     enterProgress.snapTo(1f)
                 } else if (isFirstRun) {
+                    hasEnteredBefore = true
                     enterProgress.animateTo(
                         targetValue = 1f,
                         animationSpec = spring(dampingRatio = 0.78f, stiffness = 210f),
@@ -720,14 +724,16 @@ private fun FloatingAttachmentCard(
                 return@LaunchedEffect
             }
 
-            // Input 态（首次添加或从 Surround 退回 Input）
+            // Input 态（首次添加、横竖屏旋转恢复或从 Surround 退回 Input）
             val targetOffset = resolveInputTargetOffset()
-            if (!currentAnimationsEnabled) {
+            if (!currentAnimationsEnabled || (isFirstRun && hasEnteredBefore)) {
+                hasEnteredBefore = true
                 position.snapTo(targetOffset)
                 hasHandedOffToInput = true
                 currentOnReportLiveOffset(targetOffset)
                 enterProgress.snapTo(1f)
             } else if (isFirstRun) {
+                hasEnteredBefore = true
                 hasHandedOffToInput = true
                 coroutineScope {
                     launch {

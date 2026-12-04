@@ -27,11 +27,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -179,7 +185,7 @@ private fun EmojiWallpaperScreen(
     onConfirmPicker: () -> Unit,
 ) {
     val ready = state as? EmojiWallpaperUiState.Ready
-    var tab by remember { mutableStateOf(EmojiEditorTab.EMOJI) }
+    var tab by rememberSaveable { mutableStateOf(EmojiEditorTab.EMOJI) }
     val windowSize = LocalWindowInfo.current.containerSize
 
     // 选择器模式时返回键先退出选择器，不直接离开页面。
@@ -331,6 +337,9 @@ private fun BottomEditor(
     modifier: Modifier = Modifier,
 ) {
     val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val emojiListState = rememberLazyListState()
+    val patternScrollState = rememberScrollState()
+    val colorGridState = rememberLazyGridState()
 
     Column(
         modifier = modifier
@@ -375,15 +384,18 @@ private fun BottomEditor(
                         when (tab) {
                             EmojiEditorTab.EMOJI -> EmojiTabContent(
                                 ready = ready,
+                                listState = emojiListState,
                                 onEdit = onOpenPicker,
                             )
                             EmojiEditorTab.PATTERN -> PatternTabContent(
                                 ready = ready,
                                 onSelectPattern = onSelectPattern,
                                 onScaleChange = onScaleChange,
+                                scrollState = patternScrollState,
                             )
                             EmojiEditorTab.COLOR -> ColorTabContent(
                                 ready = ready,
+                                gridState = colorGridState,
                                 onSelectPalette = onSelectPalette,
                             )
                         }
@@ -445,6 +457,7 @@ private fun EditorTabRow(
 @Composable
 private fun EmojiTabContent(
     ready: EmojiWallpaperUiState.Ready,
+    listState: LazyListState,
     onEdit: () -> Unit,
 ) {
     Row(
@@ -454,6 +467,7 @@ private fun EmojiTabContent(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LazyRow(
+            state = listState,
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -493,6 +507,7 @@ internal fun PatternTabContent(
     ready: EmojiWallpaperUiState.Ready,
     onSelectPattern: (EmojiPattern) -> Unit,
     onScaleChange: (Float) -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     val density = LocalDensity.current
     val sliderState = remember { SliderState(value = ready.scale, steps = 23) }
@@ -515,7 +530,7 @@ internal fun PatternTabContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(scrollState)
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
@@ -675,10 +690,12 @@ private fun EmojiWallpaperPreviewCanvas(
 @Composable
 private fun ColorTabContent(
     ready: EmojiWallpaperUiState.Ready,
+    gridState: LazyGridState,
     onSelectPalette: (Int) -> Unit,
 ) {
     // 高度 = 两行色板 96 + 行距 8 + 上下各 16 内边距，四边视觉边距一致。
     LazyHorizontalGrid(
+        state = gridState,
         rows = GridCells.Fixed(2),
         modifier = Modifier
             .fillMaxWidth()

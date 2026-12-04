@@ -48,6 +48,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,7 +147,9 @@ internal fun SolidWallpaperColorIsland(
         label = "solidPaletteContainer",
     )
 
-    var hsv by remember { mutableStateOf(SolidColorHsv.fromArgb(selectedArgb)) }
+    var hsv by rememberSaveable(stateSaver = SolidColorHsvSaver) {
+        mutableStateOf(SolidColorHsv.fromArgb(selectedArgb))
+    }
     // 调色盘交互期间以浮点 HSV 作为单一真相源：
     // ViewModel 经 combine 异步回传的 8-bit ARGB 在暗部/浅色区反算会丢色相精度，
     // 用有序队列追踪自身发出的 ARGB 回声，无论拖动中还是抬手瞬间收到晚一帧回传，
@@ -591,3 +595,8 @@ private fun HueSliderTrack(
         )
     }
 }
+
+private val SolidColorHsvSaver = listSaver<SolidColorHsv, Float>(
+    save = { listOf(it.hue, it.saturation, it.value) },
+    restore = { SolidColorHsv(hue = it[0], saturation = it[1], value = it[2]) },
+)

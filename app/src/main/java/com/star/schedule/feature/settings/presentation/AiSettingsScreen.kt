@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,7 +116,7 @@ private fun AiSettingsScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navigationBarInset = navigationBarBottomInset()
-    var menuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
     // 进页面时模型/额度这两行会从「无」变成有数据，那一帧不该播展开动画——只有用户自己改服务商才播
     var userSwitchedProvider by remember { mutableStateOf(false) }
 
@@ -271,7 +272,7 @@ private fun ModelRow(
     onSelectModel: (String) -> Unit,
     onRefreshModels: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val models = state.models
     val menuAvailable = models is AiModelUiState.Ready
 
@@ -348,7 +349,7 @@ private fun ReasoningRow(
     shapeCount: Int,
     onSelectReasoningEffort: (AiReasoningEffort?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val adjustable = state.reasoningAvailability == AiReasoningAvailability.Adjustable
     val reasoning = state.effectiveReasoning
 
@@ -514,7 +515,7 @@ private fun RetryCountRow(
     shapeCount: Int,
     onSelectMaxRetries: (Int) -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
     val clampedCount = AiRetryPolicy.normalizeMaxRetries(maxRetries)
 
     SettingsListItem(

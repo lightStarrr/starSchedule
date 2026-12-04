@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -53,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,6 +85,7 @@ import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.feature.settings.domain.TimetableSummary
 import com.star.schedule.platform.notification.FlymeLiveTemplate
+import com.star.schedule.platform.notification.NotificationPermissionGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,7 +94,7 @@ import kotlinx.coroutines.withContext
 fun ReminderSettingsRoute(
     viewModel: ReminderSettingsViewModel,
     onBack: () -> Unit,
-    onRequestNotificationPermission: ((() -> Unit) -> Unit),
+    onRequestNotificationPermission: ((String, () -> Unit) -> Unit),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     ReminderSettingsScreen(
@@ -98,7 +102,9 @@ fun ReminderSettingsRoute(
         onBack = onBack,
         onReminderEnabledChange = { enabled ->
             if (enabled) {
-                onRequestNotificationPermission { viewModel.setReminderEnabled(true) }
+                onRequestNotificationPermission(NotificationPermissionGate.ACTION_ENABLE_REMINDER) {
+                    viewModel.setReminderEnabled(true)
+                }
             } else {
                 viewModel.setReminderEnabled(false)
             }
@@ -109,10 +115,16 @@ fun ReminderSettingsRoute(
         onLiveCapsuleBgColorChange = viewModel::setLiveCapsuleBgColor,
         onLiveTemplateChange = viewModel::setLiveNotificationTemplate,
         onSendTestNotification = {
-            onRequestNotificationPermission(viewModel::sendTestNotification)
+            onRequestNotificationPermission(
+                NotificationPermissionGate.ACTION_SEND_TEST_NOTIFICATION,
+                viewModel::sendTestNotification,
+            )
         },
         onScheduleTestReminder = {
-            onRequestNotificationPermission(viewModel::scheduleTestReminder)
+            onRequestNotificationPermission(
+                NotificationPermissionGate.ACTION_SCHEDULE_TEST_REMINDER,
+                viewModel::scheduleTestReminder,
+            )
         },
     )
 }
@@ -141,7 +153,12 @@ private fun ReminderSettingsScreen(
             .getOrNull()
             ?: Color(0xFFFFE082)
     }
-    var selectedColor by remember(savedColor) { mutableStateOf(savedColor) }
+    var selectedColor by rememberSaveable(
+        state.liveCapsuleBgColor,
+        stateSaver = ColorArgbSaver,
+    ) {
+        mutableStateOf(savedColor)
+    }
     var showColorPicker by rememberSaveable { mutableStateOf(false) }
     var showTemplatePicker by rememberSaveable { mutableStateOf(false) }
     val colorPickerController = remember { ColorPickerController() }
@@ -376,6 +393,7 @@ private fun ReminderSettingsScreen(
     }
 
     if (showColorPicker) {
+        val initialPickerColor = remember { selectedColor }
         ModalBottomSheet(
             onDismissRequest = { showColorPicker = false },
             sheetState = colorSheetState,
@@ -383,6 +401,7 @@ private fun ReminderSettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -393,7 +412,7 @@ private fun ReminderSettingsScreen(
                 HsvColorPicker(
                     modifier = Modifier.size(280.dp),
                     controller = colorPickerController,
-                    initialColor = savedColor,
+                    initialColor = initialPickerColor,
                     onColorChanged = { selectedColor = it.color },
                 )
                 BrightnessSlider(
@@ -426,6 +445,7 @@ private fun ReminderSettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -539,3 +559,8 @@ private fun FlymeTemplatePreview(template: FlymeLiveTemplate, customIcon: Bitmap
         PreviewCard(stringResource(R.string.template_label_finished), template.finishedLayout)
     }
 }
+
+private val ColorArgbSaver = Saver<Color, Int>(
+    save = { it.toArgb() },
+    restore = { Color(it) },
+)

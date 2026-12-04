@@ -175,6 +175,10 @@ class WallpaperPreviewViewModel(
         edit.update { it.copy(blurRadius = radius.coerceIn(BLUR_RADIUS_MIN, BLUR_RADIUS_MAX)) }
     }
 
+    fun consumeApplyFailed() {
+        edit.update { if (it.applyFailed) it.copy(applyFailed = false) else it }
+    }
+
     /**
      * 应用暂存照片为课表壁纸；[blur] 非空时先按窗口像素烘焙模糊再落库，
      * 由 UI 层用窗口尺寸与 density 组装（见 WallpaperPreviewScreen）。

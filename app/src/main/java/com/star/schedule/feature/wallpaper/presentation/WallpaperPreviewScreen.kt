@@ -63,6 +63,7 @@ fun WallpaperPreviewRoute(
             onBlurEnabledChange = viewModel::setBlurEnabled,
             onBlurRadiusChange = viewModel::setBlurRadius,
             onApply = viewModel::apply,
+            onConsumeApplyFailed = viewModel::consumeApplyFailed,
             onSelectSolidColor = viewModel::selectSolidColor,
         )
     }
@@ -82,6 +83,7 @@ private fun WallpaperPreviewScreen(
     onBlurEnabledChange: (Boolean) -> Unit,
     onBlurRadiusChange: (Float) -> Unit,
     onApply: (WallpaperBlurSpec?) -> Unit,
+    onConsumeApplyFailed: () -> Unit,
     onSelectSolidColor: (Int) -> Unit,
 ) {
     val ready = state as? WallpaperPreviewUiState.Ready
@@ -106,6 +108,7 @@ private fun WallpaperPreviewScreen(
     LaunchedEffect(ready?.applyFailed) {
         if (ready?.applyFailed == true) {
             snackbarHostState.showSnackbar(applyFailedMessage)
+            onConsumeApplyFailed()
         }
     }
 

@@ -41,6 +41,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,9 +101,14 @@ fun OrbitingQuestionControls(
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
 
-    var selectedOptions by remember(activeQuestion.id) { mutableStateOf(emptyList<String>()) }
-    var customInput by remember(activeQuestion.id) { mutableStateOf("") }
-    var inputExpanded by remember(activeQuestion.id) {
+    var selectedOptions by rememberSaveable(
+        activeQuestion.id,
+        stateSaver = SelectedOptionsListSaver,
+    ) {
+        mutableStateOf(emptyList())
+    }
+    var customInput by rememberSaveable(activeQuestion.id) { mutableStateOf("") }
+    var inputExpanded by rememberSaveable(activeQuestion.id) {
         mutableStateOf(request.options.isEmpty())
     }
 
@@ -231,16 +238,20 @@ private fun StaggeredFloatInItem(
 ) {
     val density = LocalDensity.current
     val initialOffsetPx = with(density) { initialOffsetY.toPx() }
-    val progress = remember(itemKey) { Animatable(if (animationsEnabled) 0f else 1f) }
+    var hasFloatedIn by rememberSaveable(itemKey) { mutableStateOf(false) }
+    val skipAnimation = !animationsEnabled || hasFloatedIn
+    val progress = remember(itemKey) { Animatable(if (skipAnimation) 1f else 0f) }
 
     LaunchedEffect(itemKey, animationsEnabled) {
-        if (!animationsEnabled) {
+        if (!animationsEnabled || hasFloatedIn) {
+            hasFloatedIn = true
             progress.snapTo(1f)
             return@LaunchedEffect
         }
         if (delayMillis > 0L) {
             delay(delayMillis)
         }
+        hasFloatedIn = true
         progress.animateTo(
             targetValue = 1f,
             animationSpec = spring(dampingRatio = 0.82f, stiffness = 280f),
@@ -388,6 +399,10 @@ internal fun composeAskUserAnswer(
 }
 
 internal val QUESTION_CONTROLS_MAX_WIDTH = 420.dp
+private val SelectedOptionsListSaver = listSaver<List<String>, String>(
+    save = { it },
+    restore = { it.toList() },
+)
 private val EXIT_OFFSET_Y = 10.dp
 private const val EXIT_END_SCALE = 0.96f
 private const val EXIT_DURATION_MS = 180

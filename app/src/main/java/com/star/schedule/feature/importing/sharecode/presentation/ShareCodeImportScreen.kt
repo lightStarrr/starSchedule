@@ -260,8 +260,8 @@ private fun ShareCodeImportContent(
     // 归位前半段整块文案的 alpha 还是 0，换这一下正好落在那段里，看不见。
     //
     // 去程必须卡住：重试时 phase 会先回到 Idle，若立刻跟着换，提示会在淡出的前半段闪回原文案。
-    var message by remember { mutableStateOf<ShareCodeImportError?>(null) }
     val failure = (state.phase as? ShareCodeImportPhase.Failed)?.error
+    var message by remember { mutableStateOf(failure.takeUnless { submitting }) }
     LaunchedEffect(failure, submitting) {
         if (!submitting) message = failure
     }
