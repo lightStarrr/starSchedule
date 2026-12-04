@@ -55,9 +55,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -95,6 +97,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -110,7 +113,6 @@ import com.star.schedule.feature.settings.domain.TimetablePreview
 import com.star.schedule.feature.settings.presentation.SettingsGroup
 import com.star.schedule.feature.settings.presentation.SettingsListItem
 import com.star.schedule.feature.timetable.presentation.components.RenameTimetableDialog
-import com.star.schedule.feature.timetable.presentation.components.TimetableActionMenu
 import com.star.schedule.feature.timetable.presentation.components.TimetableActionMenuFadeInMillis
 import com.star.schedule.feature.timetable.presentation.components.TimetableActionMenuFadeOutMillis
 import com.star.schedule.feature.timetable.presentation.components.TimetableActionScrimAlpha
@@ -193,13 +195,16 @@ private fun TimetableSettingsScreen(
     // 这个页面整页和预览卡都在按折叠进度缩放，系统拉伸回弹会把卡片一起拉变形；
     // 而顶栏收起后再把回弹交回系统，滚动到底和折叠结束的时机仍会打架，
     // 所以这里一律不启用系统回弹（显式传 null，不传时会退回系统默认实现）。
-    // 长按卡片弹出的操作菜单：只记 id + 卡片在屏幕上的中心，按钮画在根布局上，
-    // 这样点卡片外面任何地方都能关掉。
-    var actionMenu by remember { mutableStateOf<TimetableActionMenu?>(null) }
-    // 单独记展开状态：关闭时不清空 actionMenu，淡出动画期间还得知道按钮画在哪。
-    var actionMenuOpen by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<TimetablePreview?>(null) }
-    var deleting by remember { mutableStateOf<TimetablePreview?>(null) }
+    // 长按卡片弹出的操作菜单：id 与开关通过 rememberSaveable 跨旋转保留，
+    // 卡片屏幕坐标 bounds 随横竖屏重排实时重测，避免复用旧方向坐标。
+    var actionMenuTimetableId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var actionMenuBounds by remember { mutableStateOf(Rect.Zero) }
+    // 单独记展开状态：关闭时不清空 actionMenuTimetableId，淡出动画期间还得知道按钮画在哪。
+    var actionMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var renamingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val renaming = renamingId?.let { id -> state.previews.firstOrNull { it.id == id } }
+    val deleting = deletingId?.let { id -> state.previews.firstOrNull { it.id == id } }
 
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
@@ -235,9 +240,9 @@ private fun TimetableSettingsScreen(
                 initialPage = initialPage,
                 pageCount = { state.previews.size + 1 },
             )
-            // 翻页、点卡片外面都要能把菜单收起来；用 snapshotFlow 监听页码，不触发外层重组。
+            // 翻页、点卡片外面都要能把菜单收起来；drop(1) 跳过旋转重建首帧发射，避免把已恢复的菜单立即关掉。
             LaunchedEffect(pagerState) {
-                snapshotFlow { pagerState.currentPage }.collect { actionMenuOpen = false }
+                snapshotFlow { pagerState.currentPage }.drop(1).collect { actionMenuOpen = false }
             }
             BoxWithConstraints(
                 modifier = Modifier
@@ -252,11 +257,14 @@ private fun TimetableSettingsScreen(
                         containerSize.width.coerceAtLeast(1).toFloat()
                     ).coerceAtLeast(0.2f)
                 // 顶栏折叠会让 innerPadding 每帧变化，maxHeight 也就跟着变；
-                // 卡片尺寸只在进入页面（顶栏展开）时量一次，滚动时不再跟着变，否则会一直缩放。
+                // 若在顶栏折叠状态下旋转屏幕，恢复首帧的 maxHeight 已多出折叠掉的顶栏高度，
+                // 加上负值 heightOffset 还原为「顶栏完全展开时」的基准可用高度。
                 val viewportHeight = remember(
                     containerSize,
                     density,
-                ) { maxHeight }
+                ) {
+                    maxHeight + with(density) { scrollBehavior.state.heightOffset.toDp() }
+                }
                 // 尺寸受两个方向同时约束：不能超出剩余高度，也不能横向超出窗口。
                 // 先由可用高度反推宽度，再用窗口宽度收一次，最后按比例得到高度。
                 // 顶栏与内容之间的留白也要从可用高度里扣掉，否则卡片会把下面的「行高」行顶出去。
@@ -327,9 +335,15 @@ private fun TimetableSettingsScreen(
                         maxCardHeight = cardMaxHeight,
                         onApply = onApply,
                         onCreateTimetable = onCreateTimetable,
-                        scrimmedTimetableId = if (actionMenuOpen) actionMenu?.timetableId else null,
+                        scrimmedTimetableId = if (actionMenuOpen) actionMenuTimetableId else null,
+                        onScrimmedBoundsChanged = { rect ->
+                            if (actionMenuBounds != rect) {
+                                actionMenuBounds = rect
+                            }
+                        },
                         onLongPress = { id, bounds ->
-                            actionMenu = TimetableActionMenu(id, bounds)
+                            actionMenuTimetableId = id
+                            actionMenuBounds = bounds
                             actionMenuOpen = true
                         },
                     )
@@ -355,16 +369,17 @@ private fun TimetableSettingsScreen(
         enter = fadeIn(tween(0)),
         exit = fadeOut(tween(TimetableActionMenuFadeOutMillis)),
     ) {
-        actionMenu?.let { menu ->
+        val targetId = actionMenuTimetableId
+        if (targetId != null && actionMenuBounds != Rect.Zero) {
             TimetableCardActionOverlay(
-                bounds = menu.bounds,
+                bounds = actionMenuBounds,
                 visible = actionMenuOpen,
                 onRename = {
-                    renaming = state.previews.firstOrNull { it.id == menu.timetableId }
+                    renamingId = targetId
                     actionMenuOpen = false
                 },
                 onDelete = {
-                    deleting = state.previews.firstOrNull { it.id == menu.timetableId }
+                    deletingId = targetId
                     actionMenuOpen = false
                 },
                 onDismiss = { actionMenuOpen = false },
@@ -376,17 +391,17 @@ private fun TimetableSettingsScreen(
     renaming?.let { target ->
         RenameTimetableDialog(
             initialName = target.name,
-            onDismiss = { renaming = null },
+            onDismiss = { renamingId = null },
             onConfirm = { name ->
                 onRename(target.id, name)
-                renaming = null
+                renamingId = null
             },
         )
     }
 
     deleting?.let { target ->
         AlertDialog(
-            onDismissRequest = { deleting = null },
+            onDismissRequest = { deletingId = null },
             title = { Text(stringResource(R.string.timetable_delete_title)) },
             text = {
                 Text(stringResource(R.string.timetable_delete_message, target.name))
@@ -395,7 +410,7 @@ private fun TimetableSettingsScreen(
                 TextButton(
                     onClick = {
                         onDelete(target.id)
-                        deleting = null
+                        deletingId = null
                     },
                 ) {
                     Text(
@@ -405,7 +420,7 @@ private fun TimetableSettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleting = null }) {
+                TextButton(onClick = { deletingId = null }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -568,6 +583,7 @@ private fun TimetablePreviewPager(
     onApply: (Long) -> Unit,
     onCreateTimetable: () -> Unit,
     scrimmedTimetableId: Long?,
+    onScrimmedBoundsChanged: (Rect) -> Unit,
     onLongPress: (Long, Rect) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -576,11 +592,18 @@ private fun TimetablePreviewPager(
         { page -> scope.launch { pagerState.animateScrollToPage(page) } }
     }
 
-    // 首次进入已由 rememberPagerState(initialPage) 直接定位；后续若当前课表或列表变化再滚动对齐。
+    // 首次进入及横竖屏旋转均由 rememberPagerState 保持用户当前浏览页；
+    // 仅当已应用课表切换或课表数量实际变化时，才主动把 Pager 对齐到目标课表。
+    var syncedCurrentId by rememberSaveable { mutableStateOf(currentId) }
+    var syncedPreviewCount by rememberSaveable { mutableIntStateOf(previews.size) }
     LaunchedEffect(currentId, previews.size) {
-        val index = previews.indexOfFirst { it.id == currentId }
-        if (index >= 0 && pagerState.currentPage != index) {
-            pagerState.animateScrollToPage(index)
+        if (currentId != syncedCurrentId || previews.size != syncedPreviewCount) {
+            syncedCurrentId = currentId
+            syncedPreviewCount = previews.size
+            val index = previews.indexOfFirst { it.id == currentId }
+            if (index >= 0 && pagerState.currentPage != index) {
+                pagerState.animateScrollToPage(index)
+            }
         }
     }
 
@@ -627,6 +650,7 @@ private fun TimetablePreviewPager(
                         pending = pendingWallpapers[it.id],
                     )
                 } ?: WallpaperState.None
+                val isScrimmed = scrimmedTimetableId != null && preview?.id == scrimmedTimetableId
                 TimetablePreviewPage(
                     page = page,
                     preview = preview,
@@ -636,7 +660,8 @@ private fun TimetablePreviewPager(
                     maxCardWidth = maxCardWidth,
                     maxCardHeight = maxCardHeight,
                     corner = cardCorner,
-                    scrimmed = scrimmedTimetableId != null && preview?.id == scrimmedTimetableId,
+                    scrimmed = isScrimmed,
+                    onScrimmedBoundsChanged = if (isScrimmed) onScrimmedBoundsChanged else null,
                     onSelect = onSelectPage,
                     onCreateTimetable = onCreateTimetable,
                     onLongPress = onLongPress,
@@ -702,6 +727,7 @@ private fun TimetablePreviewPage(
     maxCardHeight: Dp,
     corner: Dp,
     scrimmed: Boolean,
+    onScrimmedBoundsChanged: ((Rect) -> Unit)?,
     onSelect: (Int) -> Unit,
     onCreateTimetable: () -> Unit,
     onLongPress: (Long, Rect) -> Unit,
@@ -744,6 +770,7 @@ private fun TimetablePreviewPage(
                 maxHeight = maxCardHeight,
                 corner = corner,
                 scrimmed = scrimmed,
+                onScrimmedBoundsChanged = onScrimmedBoundsChanged,
                 onClick = { onSelect(page) },
                 onLongPress = { bounds -> onLongPress(preview.id, bounds) },
             )
@@ -792,11 +819,13 @@ private fun TimetablePreviewCard(
     maxHeight: Dp,
     corner: Dp,
     scrimmed: Boolean,
+    onScrimmedBoundsChanged: ((Rect) -> Unit)?,
     onClick: () -> Unit,
     onLongPress: (Rect) -> Unit,
 ) {
     // 长按要知道卡片在屏幕上的位置，菜单按钮才好画在卡片正中。
-    // 用非 State 引用保存边界，避免左右滑卡每帧 onGloballyPositioned 都触发 Compose Snapshot 写入。
+    // 用非 State 引用保存边界，避免左右滑卡每帧 onGloballyPositioned 都触发 Compose Snapshot 写入；
+    // 仅在当前卡片打开长按菜单时才通过 onScrimmedBoundsChanged 同步最新边界（含横竖屏旋转重排）。
     val boundsRef = remember { arrayOf(Rect.Zero) }
     val seedColor = wallpaper.seedArgb?.let(::Color)
     val cardShape = remember(corner) { RoundedCornerShape(corner) }
@@ -819,7 +848,11 @@ private fun TimetablePreviewCard(
         Card(
             modifier = Modifier
                 .previewCardSize(progress, maxWidth, maxHeight)
-                .onGloballyPositioned { boundsRef[0] = it.boundsInRoot() }
+                .onGloballyPositioned {
+                    val rect = it.boundsInRoot()
+                    boundsRef[0] = rect
+                    onScrimmedBoundsChanged?.invoke(rect)
+                }
                 // clip 必须排在 clickable 前面：水波纹画在 clickable 那一层，
                 // 顺序反了就是矩形的按压反馈盖在圆角卡片上。
                 .clip(cardShape)

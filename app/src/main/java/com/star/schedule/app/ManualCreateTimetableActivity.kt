@@ -1,11 +1,11 @@
 package com.star.schedule.app
 
-import com.star.schedule.R
-
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModelProvider
+import com.star.schedule.R
 import com.star.schedule.core.database.DatabaseProvider
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.settings.data.RoomSettingsRepository
@@ -36,6 +36,7 @@ class ManualCreateTimetableActivity : ComponentActivity() {
         )
         val holidayStore =
             (application as ScheduleApplication).dataSourceDependencies.holidayStore
+        val appContext = applicationContext
 
         val viewModel = ViewModelProvider(
             this,
@@ -43,7 +44,7 @@ class ManualCreateTimetableActivity : ComponentActivity() {
                 timetableRepository = timetableRepository,
                 holidayStore = holidayStore,
                 selectTimetable = settingsRepository::selectTimetable,
-                semesterName = ::semesterName,
+                semesterName = { date -> semesterName(appContext, date) },
             ),
         )[ManualCreateTimetableViewModel::class.java]
 
@@ -62,8 +63,8 @@ class ManualCreateTimetableActivity : ComponentActivity() {
     }
 
     /** 根据开学日期取「YYYY 春季/秋季」作为默认课表名，2~7 月开学的算春季。 */
-    private fun semesterName(date: LocalDate): String =
-        getString(
+    private fun semesterName(context: Context, date: LocalDate): String =
+        context.getString(
             if (date.monthValue in 2..7) {
                 R.string.manual_create_semester_spring
             } else {

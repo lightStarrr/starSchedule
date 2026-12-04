@@ -64,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -293,6 +294,9 @@ private fun CourseSettingsScreen(
                         group.course.id to key(group.course.id) { rememberElasticSwipeState() }
                     }
                     val searchFocusRequester = remember { FocusRequester() }
+                    var searchFocusRequested by rememberSaveable(state.searchActive) {
+                        mutableStateOf(false)
+                    }
 
                     Column(
                         modifier = Modifier
@@ -311,7 +315,10 @@ private fun CourseSettingsScreen(
                             exit = fadeOut() + shrinkVertically(),
                         ) {
                             LaunchedEffect(Unit) {
-                                searchFocusRequester.requestFocus()
+                                if (!searchFocusRequested) {
+                                    searchFocusRequested = true
+                                    searchFocusRequester.requestFocus()
+                                }
                             }
                             OutlinedTextField(
                                 value = state.searchQuery,
@@ -505,7 +512,7 @@ private fun CourseGroupHeader(
     onRenameCourse: () -> Unit,
     onDeleteCourse: () -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     Row(
         modifier = Modifier

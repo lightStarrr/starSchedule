@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -131,11 +133,23 @@ fun LessonTimeEditorSheet(
 
             val (hour, minute) = remember(activeTime) { parseHourMinute(activeTime) }
             key(activeField) {
+                var isMinuteSelection by rememberSaveable(activeField) { mutableStateOf(false) }
                 val pickerState = rememberTimePickerState(
                     initialHour = hour,
                     initialMinute = minute,
                     is24Hour = true,
                 )
+                LaunchedEffect(pickerState, activeField) {
+                    pickerState.selection = if (isMinuteSelection) {
+                        TimePickerSelectionMode.Minute
+                    } else {
+                        TimePickerSelectionMode.Hour
+                    }
+                    snapshotFlow { pickerState.selection }
+                        .collect { mode ->
+                            isMinuteSelection = mode == TimePickerSelectionMode.Minute
+                        }
+                }
                 LaunchedEffect(pickerState, activeField) {
                     snapshotFlow { pickerState.hour to pickerState.minute }
                         .collect { (hourOfDay, minuteOfHour) ->

@@ -271,6 +271,29 @@ class LessonTimeSettingsViewModelTest {
         )
     }
 
+    @Test
+    fun `setting an unchanged time preserves editor validation error across rotation`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startEdit(viewModel.uiState.value.rows[0])
+        viewModel.setTime(LessonTimeField.End, 8 * 60)
+        viewModel.save()
+        advanceUntilIdle()
+        assertEquals(LessonTimeError.EndNotAfterStart, viewModel.uiState.value.editor?.error)
+
+        // 横竖屏旋转重建拨盘时 snapshotFlow 会立刻重发当前分钟值，不应冲掉错误提示。
+        viewModel.setTime(LessonTimeField.Start, 8 * 60)
+        viewModel.setTime(LessonTimeField.End, 8 * 60)
+        advanceUntilIdle()
+        assertEquals(LessonTimeError.EndNotAfterStart, viewModel.uiState.value.editor?.error)
+
+        // 用户真正拨动时间后应立即清除旧校验错误。
+        viewModel.setTime(LessonTimeField.End, 8 * 60 + 45)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.editor?.error)
+    }
+
     /**
      * WhileSubscribed 没人订阅时上游不会启动，uiState 永远停在初始值（timetableId 为 null），
      * delete 会静默 return。这里常驻收集一份，runTest 结束时由 backgroundScope 自动取消。

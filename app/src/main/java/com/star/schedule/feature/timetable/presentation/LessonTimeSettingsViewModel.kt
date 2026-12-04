@@ -196,7 +196,13 @@ class LessonTimeSettingsViewModel(
     fun setTime(field: LessonTimeField, minutes: Int) {
         val text = LessonTimeRules.formatMinutes(minutes)
         editor.update { current ->
-            current?.copy(
+            if (current == null) return@update null
+            val currentFieldText = when (field) {
+                LessonTimeField.Start -> current.startTime
+                LessonTimeField.End -> current.endTime
+            }
+            if (currentFieldText == text) return@update current
+            current.copy(
                 startTime = if (field == LessonTimeField.Start) text else current.startTime,
                 endTime = if (field == LessonTimeField.End) text else current.endTime,
                 error = null,

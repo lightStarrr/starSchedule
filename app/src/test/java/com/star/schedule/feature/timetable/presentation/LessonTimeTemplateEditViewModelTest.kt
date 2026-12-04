@@ -286,6 +286,25 @@ class LessonTimeTemplateEditViewModelTest {
             assertFalse(missingVm.uiState.value.canSave)
         }
 
+    @Test
+    fun `setting an unchanged time preserves editor validation error across rotation`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startEdit(viewModel.uiState.value.rows[0])
+        viewModel.setTime(LessonTimeField.End, 8 * 60)
+        viewModel.saveEditor()
+        assertEquals(LessonTimeError.EndNotAfterStart, viewModel.uiState.value.editor?.error)
+
+        // 横竖屏旋转重建拨盘时 snapshotFlow 首帧重发原时间，不应把错误清空。
+        viewModel.setTime(LessonTimeField.Start, 8 * 60)
+        viewModel.setTime(LessonTimeField.End, 8 * 60)
+        assertEquals(LessonTimeError.EndNotAfterStart, viewModel.uiState.value.editor?.error)
+
+        viewModel.setTime(LessonTimeField.End, 8 * 60 + 45)
+        assertNull(viewModel.uiState.value.editor?.error)
+    }
+
     private fun createViewModel(): LessonTimeTemplateEditViewModel =
         LessonTimeTemplateEditViewModel(repository, templateId = 7L)
 }

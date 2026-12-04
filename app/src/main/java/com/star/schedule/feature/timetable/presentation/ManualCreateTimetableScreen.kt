@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,20 +92,28 @@ private fun ManualCreateTimetableScreen(
     onCreated: () -> Unit,
 ) {
     val navigationBarInset = navigationBarBottomInset()
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showNameDialog by remember { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showNameDialog by rememberSaveable { mutableStateOf(false) }
     val created = state.createdTimetableId != null
 
     // 提交编排与 WakeUp 导入页共用同一种时间轴：箭头先从按钮里飞走，
     // 表单行依次飞向按钮收缩消失，按钮再飞到屏幕中心开始变形。
-    // 时间轴自身走线性插值，各段的快慢由 segment 之后各自的缓动决定。
-    val exitProgress = remember { Animatable(0f) }
+    // 若创建成功后发生横竖屏旋转重建，本轮组合未跑过出场编排，直接落到终态并收尾退出。
+    val exitProgress = remember { Animatable(if (created) 1f else 0f) }
+    var playedExitInThisComposition by remember { mutableStateOf(false) }
     LaunchedEffect(state.creating) {
-        if (state.creating) {
+        if (state.creating && !created) {
+            playedExitInThisComposition = true
             exitProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = EXIT_MILLIS, easing = LinearEasing),
             )
+        }
+    }
+    LaunchedEffect(created) {
+        if (created && !playedExitInThisComposition) {
+            delay(SUCCESS_HOLD_MILLIS)
+            onCreated()
         }
     }
     // 从下往上错峰：离按钮近的行先收进去，上面的行后飞，经过的已经是空位；
@@ -122,7 +131,9 @@ private fun ManualCreateTimetableScreen(
 
     // 和 WakeUp 一致：按钮飞到屏幕中心之后才交出形状开始变形。之前这段时间
     // enabled 已经是 false，靠 busy 把底色钉在品牌色上，不能淡成禁用灰。
-    val loading = state.creating && exitProgress.value >= LOADING_START
+    val loading = state.creating &&
+        (!created || playedExitInThisComposition) &&
+        exitProgress.value >= LOADING_START
 
     // 勾弹出来后停一拍再离开页面，让人看清"成了"（同 WakeUp 的 SUCCESS_HOLD_MILLIS）。
     var settled by remember { mutableStateOf(false) }
@@ -292,7 +303,7 @@ private fun NameInputDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var name by remember { mutableStateOf(initial) }
+    var name by rememberSaveable { mutableStateOf(initial) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

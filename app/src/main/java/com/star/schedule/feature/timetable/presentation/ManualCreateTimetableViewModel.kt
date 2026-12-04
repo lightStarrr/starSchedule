@@ -44,6 +44,8 @@ class ManualCreateTimetableViewModel(
     )
     val uiState: StateFlow<ManualCreateUiState> = _uiState.asStateFlow()
 
+    private var startDateEdited = false
+
     init {
         viewModelScope.launch {
             val year = today().year
@@ -51,9 +53,10 @@ class ManualCreateTimetableViewModel(
                 .associateWith { holidayStore.holidaysOfYear(it) }
             val suggested = SemesterStartSuggestion.suggest(today()) { holidays[it].orEmpty() }
             _uiState.update {
+                val effectiveDate = if (startDateEdited) it.startDate else suggested
                 it.copy(
-                    name = semesterName(suggested),
-                    startDate = suggested,
+                    name = if (it.nameEdited) it.name else semesterName(effectiveDate),
+                    startDate = effectiveDate,
                     suggestedDate = suggested,
                 )
             }
@@ -67,6 +70,7 @@ class ManualCreateTimetableViewModel(
     }
 
     fun onStartDateChange(date: LocalDate) {
+        startDateEdited = true
         _uiState.update {
             it.copy(
                 startDate = date,

@@ -160,6 +160,11 @@ class LessonTimeTemplateEditViewModel(
         val text = LessonTimeRules.formatMinutes(minutes)
         mutableState.update { state ->
             val editor = state.editor ?: return@update state
+            val currentFieldText = when (field) {
+                LessonTimeField.Start -> editor.startTime
+                LessonTimeField.End -> editor.endTime
+            }
+            if (currentFieldText == text) return@update state
             state.copy(
                 editor = editor.copy(
                     startTime = if (field == LessonTimeField.Start) text else editor.startTime,

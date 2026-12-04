@@ -39,6 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,10 +116,16 @@ internal fun WallpaperSettingsCard(
             cardContentPadding.calculateStartPadding(layoutDirection).value,
         ).dp,
     )
-    // 跨重组记上一次的显示顺序（不用 mutableState：组合期不写状态）。
+    // 跨重组与横竖屏旋转记上一次的显示顺序（不用 mutableState：组合期不写状态）。
     // timetableId 变化或壁纸状态首次就绪时重置，确保新课表的当前壁纸排在第一格，
     // 不会被初始空映射兜底出来的「默认」占掉第 0 位。
-    val orderRef = remember(timetableId, wallpaperReady) { arrayOf(emptyList<WallpaperOption>()) }
+    val orderKeysRef = rememberSaveable(
+        timetableId,
+        wallpaperReady,
+        saver = WallpaperOrderKeysRefSaver,
+    ) {
+        arrayOf(emptyList<String>())
+    }
     SegmentedListItem(
         onClick = onOpenWallpaper,
         shapes = shapes,
@@ -128,9 +136,12 @@ internal fun WallpaperSettingsCard(
                 BoxWithConstraints {
                     val strip = wallpaperStripLayout(maxWidth.value)
                     val slotCount = 1 + strip.recentCount
+                    val previousOrder = orderKeysRef[0].mapNotNull { key ->
+                        available.firstOrNull { it.orderKey() == key }
+                    }
                     val order = if (wallpaperReady) {
                         reconcileWallpaperOrder(
-                            orderRef[0],
+                            previousOrder,
                             available,
                             selected,
                             slotCount,
@@ -140,7 +151,7 @@ internal fun WallpaperSettingsCard(
                     }
                     SideEffect {
                         if (wallpaperReady) {
-                            orderRef[0] = order
+                            orderKeysRef[0] = order.map(WallpaperOption::orderKey)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -341,4 +352,15 @@ private fun WallpaperOptionTile(
             )
         }
     }
+}
+
+private val WallpaperOrderKeysRefSaver = Saver<Array<List<String>>, ArrayList<String>>(
+    save = { ArrayList(it[0]) },
+    restore = { arrayOf(it) },
+)
+
+private fun WallpaperOption.orderKey(): String = when (this) {
+    WallpaperOption.Default -> "default"
+    is WallpaperOption.Image -> "img:$contentHash"
+    is WallpaperOption.Generated -> "gen:$design"
 }
