@@ -168,13 +168,20 @@ class AiOrbitCaptionSchedulerTest {
     @Test
     fun `parses round limit continue and stop answers accurately`() {
         val continueOption = "继续（+24 轮）"
-        assertTrue(isRoundLimitContinueAnswer(continueOption, continueOption))
-        assertTrue(isRoundLimitContinueAnswer("继续", continueOption))
-        assertTrue(isRoundLimitContinueAnswer("好的，再试试", continueOption))
-        assertTrue(isRoundLimitContinueAnswer("Continue", continueOption))
-        assertFalse(isRoundLimitContinueAnswer("停止识别", continueOption))
-        assertFalse(isRoundLimitContinueAnswer("不用了", continueOption))
-        assertFalse(isRoundLimitContinueAnswer("cancel", continueOption))
-        assertFalse(isRoundLimitContinueAnswer("   ", continueOption))
+        val stopOption = "停止识别"
+        assertTrue(isRoundLimitContinueAnswer(continueOption, continueOption, stopOption))
+        assertTrue(isRoundLimitContinueAnswer("继续", continueOption, stopOption))
+        assertTrue(isRoundLimitContinueAnswer("好的，再试试", continueOption, stopOption))
+        assertTrue(isRoundLimitContinueAnswer("Continue", continueOption, stopOption))
+        assertTrue(isRoundLimitContinueAnswer("another 24", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer(stopOption, continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("不好", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("不行", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("不可以", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("别继续了", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("不用了", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("no thanks", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("cancel", continueOption, stopOption))
+        assertFalse(isRoundLimitContinueAnswer("   ", continueOption, stopOption))
     }
 }

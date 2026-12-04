@@ -557,7 +557,7 @@ class AiImportAgentUseCaseTest {
         assertEquals(3, (continueResult as AiImportRunResult.Replied).rounds)
         assertEquals(listOf(2 to 2), limitPrompts)
 
-        // 2. 用户拒绝继续：到达上限后立即返回 Failed
+        // 2. 用户拒绝继续：返回 StoppedByUser 而非报错 Failed
         var declineCallCount = 0
         val declineClient = FakeChatClient {
             declineCallCount++
@@ -587,8 +587,16 @@ class AiImportAgentUseCaseTest {
                 false
             },
         )
-        assertTrue(declineResult is AiImportRunResult.Failed)
+        assertEquals(AiImportRunResult.StoppedByUser(rounds = 2), declineResult)
         assertEquals(2, declineCallCount)
+
+        // 3. 未提供交互回调时，到达上限返回 Failed
+        val headlessResult = AiImportAgentUseCase(declineClient).run(
+            userInput = "导课表",
+            toolbox = emptyToolbox,
+            maxRounds = 2,
+        )
+        assertTrue(headlessResult is AiImportRunResult.Failed)
     }
 
     private class FakeChatClient(

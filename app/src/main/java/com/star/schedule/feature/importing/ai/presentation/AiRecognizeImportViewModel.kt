@@ -148,7 +148,11 @@ class AiRecognizeImportViewModel(
                                     allowMultiple = false,
                                 ),
                             )
-                            isRoundLimitContinueAnswer(answer, continueLabel)
+                            isRoundLimitContinueAnswer(
+                                answer = answer,
+                                continueOptionLabel = continueLabel,
+                                stopOptionLabel = stopLabel,
+                            )
                         },
                         systemPrompt = AiImportSystemPrompt.build(),
                         includeVisualTool = true,
@@ -186,6 +190,13 @@ class AiRecognizeImportViewModel(
                             replyPreview = result.reply.trim(),
                             orbitCaption = finalCaption,
                         )
+                    }
+
+                    is AiImportRunResult.StoppedByUser -> {
+                        captionScheduler.reset()
+                        attachmentItemIdsByToolId = emptyMap()
+                        log(false, "[STOP] 已按用户选择停止识别（共 ${result.rounds} 轮）")
+                        _uiState.value = AiRecognizeRunUiState.Idle
                     }
 
                     is AiImportRunResult.Failed -> {
@@ -274,17 +285,45 @@ class AiRecognizeImportViewModel(
     }
 }
 
+private val ENGLISH_STOP_WORD_REGEX =
+    Regex("""\b(?:no|nope|nah|stop|cancel|quit|abort|end)\b""")
+private val ENGLISH_CONTINUE_WORD_REGEX =
+    Regex("""\b(?:yes|yep|yeah|ok|okay|continue|more|go|sure|another)\b""")
+
 internal fun isRoundLimitContinueAnswer(
     answer: String,
     continueOptionLabel: String,
+    stopOptionLabel: String? = null,
 ): Boolean {
     val normalized = answer.trim().lowercase()
     if (normalized.isEmpty()) return false
+    if (stopOptionLabel != null && normalized == stopOptionLabel.trim().lowercase()) return false
     if (normalized == continueOptionLabel.trim().lowercase()) return true
-    val stopKeywords = listOf("停止", "取消", "算了", "不用", "不要", "退出", "stop", "cancel", "no")
-    if (stopKeywords.any { normalized.contains(it) }) return false
-    val continueKeywords = listOf("继续", "好", "行", "可以", "是", "yes", "ok", "continue", "more")
-    return continueKeywords.any { normalized.contains(it) }
+
+    val zhStopPhrases = listOf(
+        "不继续",
+        "别继续",
+        "不再",
+        "不好",
+        "不行",
+        "不可以",
+        "不是",
+        "不加",
+        "不要",
+        "不用",
+        "停止",
+        "取消",
+        "算了",
+        "退出",
+        "结束",
+        "放弃",
+    )
+    if (zhStopPhrases.any { normalized.contains(it) }) return false
+    if (ENGLISH_STOP_WORD_REGEX.containsMatchIn(normalized)) return false
+
+    val zhContinuePhrases = listOf("继续", "再来", "再试", "增加", "好", "行", "可以", "是", "要")
+    if (zhContinuePhrases.any { normalized.contains(it) }) return true
+    return ENGLISH_CONTINUE_WORD_REGEX.containsMatchIn(normalized)
 }
 
 class AiRecognizeImportViewModelFactory(

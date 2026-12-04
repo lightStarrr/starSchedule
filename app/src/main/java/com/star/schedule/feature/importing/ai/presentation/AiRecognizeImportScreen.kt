@@ -168,9 +168,13 @@ private fun AiRecognizeImportScreen(
         stage = AiRecognizeStage.Input
     }
 
-    LaunchedEffect(runState, stage) {
+    LaunchedEffect(runState) {
         if (stage != AiRecognizeStage.Orbiting) return@LaunchedEffect
         when (runState) {
+            AiRecognizeRunUiState.Idle -> {
+                stage = AiRecognizeStage.Input
+            }
+
             is AiRecognizeRunUiState.Done -> {
                 Toast.makeText(
                     context,
@@ -187,9 +191,7 @@ private fun AiRecognizeImportScreen(
                 ).show()
             }
 
-            AiRecognizeRunUiState.Idle,
-            is AiRecognizeRunUiState.Running,
-            -> Unit
+            is AiRecognizeRunUiState.Running -> Unit
         }
     }
 

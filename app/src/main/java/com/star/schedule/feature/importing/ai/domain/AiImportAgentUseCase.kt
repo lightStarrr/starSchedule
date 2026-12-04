@@ -36,6 +36,10 @@ sealed interface AiImportRunResult {
         val rounds: Int,
     ) : AiImportRunResult
 
+    data class StoppedByUser(
+        val rounds: Int,
+    ) : AiImportRunResult
+
     data class Failed(
         val error: AiChatError,
     ) : AiImportRunResult
@@ -135,15 +139,15 @@ class AiImportAgentUseCase(
         val extensionStep = roundLimitExtensionStep.coerceAtLeast(1)
         while (true) {
             if (round >= roundLimit) {
-                val shouldContinue = if (onRoundLimitReached != null) {
+                if (onRoundLimitReached != null) {
                     log(false, "[ROUND_LIMIT] 已达当前轮次上限（$roundLimit），等待用户确认是否增加 $extensionStep 轮")
-                    onRoundLimitReached(round, extensionStep)
-                } else {
-                    false
-                }
-                if (shouldContinue) {
-                    roundLimit += extensionStep
-                    log(false, "[ROUND_LIMIT] 用户选择继续，轮次上限提升至 $roundLimit")
+                    if (onRoundLimitReached(round, extensionStep)) {
+                        roundLimit += extensionStep
+                        log(false, "[ROUND_LIMIT] 用户选择继续，轮次上限提升至 $roundLimit")
+                    } else {
+                        log(false, "[ROUND_LIMIT] 用户选择停止识别（已完成 $round 轮）")
+                        return AiImportRunResult.StoppedByUser(rounds = round)
+                    }
                 } else {
                     val maxRoundError = AiChatError.InvalidRequest("已达到最大工具调用轮次（$roundLimit），请重试")
                     log(true, "[ERROR] ${maxRoundError.message}")
