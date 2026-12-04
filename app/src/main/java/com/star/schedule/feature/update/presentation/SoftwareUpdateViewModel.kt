@@ -69,6 +69,7 @@ class SoftwareUpdateViewModel(
     private var pendingInstallPath: String? = null
     private var consumedInstallIdentity: String? = null
     private var initialCheckTrigger: UpdateCheckTrigger? = null
+    private var observedInitialDownloadState = false
 
     init {
         viewModelScope.launch {
@@ -114,6 +115,12 @@ class SoftwareUpdateViewModel(
             observeJob = viewModelScope.launch {
                 try {
                     downloadRepository.observe().collect { incoming ->
+                        val isInitialObservation = !observedInitialDownloadState
+                        observedInitialDownloadState = true
+                        if (isInitialObservation && incoming is UpdateDownloadState.Failed) {
+                            _downloadState.value = UpdateDownloadState.Idle
+                            return@collect
+                        }
                         val current = _downloadState.value
                         if (incoming is UpdateDownloadState.Failed && incoming != current) {
                             reportDownloadFailure(incoming.target, incoming.reason)
@@ -141,6 +148,7 @@ class SoftwareUpdateViewModel(
     }
 
     fun download(target: UpdateRelease) {
+        observedInitialDownloadState = true
         invalidateInstallation()
         _uiState.update { it.copy(problemMessage = null) }
         viewModelScope.launch {
@@ -348,6 +356,17 @@ class SoftwareUpdateViewModel(
                 )
             }
             val stale = result.includeSnapshots != _uiState.value.includeSnapshots
+            if (!stale) {
+                val failed = _downloadState.value as? UpdateDownloadState.Failed
+                if (failed != null) {
+                    val targetSuperseded =
+                        (result.target != null && result.target.identity != failed.target?.identity) ||
+                            (result.target == null && result.issues.isEmpty())
+                    if (targetSuperseded) {
+                        _downloadState.value = UpdateDownloadState.Idle
+                    }
+                }
+            }
             _uiState.update {
                 it.copy(
                     isChecking = false,

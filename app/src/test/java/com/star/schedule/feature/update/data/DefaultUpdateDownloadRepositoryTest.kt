@@ -285,12 +285,32 @@ class DefaultUpdateDownloadRepositoryTest {
         )
         repo.restore()
         advanceUntilIdle()
+        val restored = repo.observe().take(1).toList().single()
+        assertTrue(restored is UpdateDownloadState.Idle)
+        assertEquals(listOf(55L), downloader.cancelled)
+        assertEquals("", store.data["download.record"])
+
+        val observer = launch { repo.observe().collect {} }
+        runCurrent()
+        repo.start(t)
+        runCurrent()
+        val activeId = downloader.enqueued.single()
+        downloader.queries[activeId] = UpdateDownloadQuery(
+            UpdateDownloadStatus.Failed, 0, 0, false,
+            localPath = File(dir, fileName(t.identity)).absolutePath,
+        )
+        advanceTimeBy(600)
+        runCurrent()
         val failed = repo.observe().take(1).toList().single()
         assertTrue(failed is UpdateDownloadState.Failed)
+        assertEquals(listOf(55L, activeId), downloader.cancelled)
+        assertEquals("", store.data["download.record"])
+
         repo.start(t)
-        advanceUntilIdle()
-        assertEquals(listOf(55L), downloader.cancelled)
-        assertEquals(1, downloader.enqueued.size)
+        runCurrent()
+        assertEquals(2, downloader.enqueued.size)
+        observer.cancel()
+        runCurrent()
     }
 
     @Test
@@ -486,23 +506,30 @@ class DefaultUpdateDownloadRepositoryTest {
         repo.restore()
         advanceUntilIdle()
         val state = repo.observe().take(1).toList().single()
-        assertTrue(state !is UpdateDownloadState.Idle)
+        assertTrue(state is UpdateDownloadState.Idle)
         assertTrue(store.data["download.record"]!!.isNotBlank())
+
+        downloader.queryException = null
+        downloader.queries[55] = UpdateDownloadQuery(
+            UpdateDownloadStatus.Running, 8, 100, false,
+            localPath = File(dir, fileName(t.identity)).absolutePath,
+        )
+        repo.restore()
+        advanceUntilIdle()
+        val recovered = repo.observe().take(1).toList().single()
+        assertTrue(recovered is UpdateDownloadState.Downloading)
     }
 
     @Test
-    fun `corrupt record fails explicitly`() = runTest {
+    fun `corrupt record is cleared on restore without reporting a startup failure`() = runTest {
         val dir = tmp.newFolder()
         val (repo, _, _) = harness(dir)
         store.data["download.record"] = """{"schemaVersion":0,"downloadId":77}"""
         repo.restore()
         advanceUntilIdle()
         val state = repo.observe().take(1).toList().single()
-        assertTrue(state is UpdateDownloadState.Failed)
-        assertEquals(
-            UpdateDownloadFailure.Storage,
-            (state as UpdateDownloadState.Failed).reason,
-        )
+        assertTrue(state is UpdateDownloadState.Idle)
+        assertEquals("", store.data["download.record"])
     }
 
     @Test
@@ -540,21 +567,42 @@ class DefaultUpdateDownloadRepositoryTest {
     }
 
     @Test
-    fun `missing task and missing file report different reasons`() = runTest {
+    fun `missing task and missing file report different reasons during active download and clean up on restore`() = runTest {
         val dir = tmp.newFolder()
         val (repo, downloader, verifier) = harness(dir)
         val bytes = "real-apk-bytes".toByteArray()
         val t = target(apkSize = bytes.size.toLong(), sha = sha256(bytes))
         verifier.facts = goodFacts(t)
+
+        val orphanApk = writeApk(dir, t, bytes)
         store.data["download.record"] = recordJson(t, 55)
         downloader.queries.remove(55)
         repo.restore()
         advanceUntilIdle()
+        assertTrue(repo.observe().take(1).toList().single() is UpdateDownloadState.Idle)
+        assertEquals("", store.data["download.record"])
+        assertTrue(!orphanApk.exists())
+
+        val observer1 = launch { repo.observe().collect {} }
+        runCurrent()
+        repo.start(t)
+        runCurrent()
+        val missingId = downloader.enqueued.single()
+        downloader.queries.remove(missingId)
+        advanceTimeBy(600)
+        runCurrent()
         val missing = repo.observe().take(1).toList().single()
         assertEquals(
             UpdateDownloadFailure.MissingTask,
             (missing as UpdateDownloadState.Failed).reason,
         )
+        assertEquals("", store.data["download.record"])
+        observer1.cancel()
+        runCurrent()
+
+        repo.restore()
+        advanceUntilIdle()
+        assertTrue(repo.observe().take(1).toList().single() is UpdateDownloadState.Idle)
 
         val dir2 = tmp.newFolder()
         store.data.clear()
@@ -563,26 +611,63 @@ class DefaultUpdateDownloadRepositoryTest {
         seedCompleted(dir2, downloader2, t)
         repo2.restore()
         advanceUntilIdle()
+        assertTrue(repo2.observe().take(1).toList().single() is UpdateDownloadState.Idle)
+        assertEquals("", store.data["download.record"])
+        assertEquals(listOf(55L), downloader2.cancelled)
+
+        val observer2 = launch { repo2.observe().collect {} }
+        runCurrent()
+        repo2.start(t)
+        runCurrent()
+        val completedId = downloader2.enqueued.single()
+        downloader2.queries[completedId] = UpdateDownloadQuery(
+            status = UpdateDownloadStatus.Successful,
+            bytesDownloaded = bytes.size.toLong(),
+            totalBytes = bytes.size.toLong(),
+            waiting = false,
+            localPath = File(dir2, fileName(t.identity)).absolutePath,
+            remoteUri = t.apkDownloadUrl,
+            title = t.apkName,
+        )
+        advanceTimeBy(600)
+        runCurrent()
+        runCurrent()
         val missingFile = repo2.observe().take(1).toList().single()
         assertEquals(
             UpdateDownloadFailure.MissingFile,
             (missingFile as UpdateDownloadState.Failed).reason,
         )
+        assertEquals("", store.data["download.record"])
+        observer2.cancel()
+        runCurrent()
     }
 
     @Test
     fun `cleanup only runs after a matching install`() = runTest {
         val dir = tmp.newFolder()
-        val (repo, downloader, _) = harness(dir, installedCode = 120)
+        val (repo, downloader, verifier) = harness(dir, installedCode = 120)
         val bytes = "real-apk-bytes".toByteArray()
         val t = target(apkSize = bytes.size.toLong(), sha = sha256(bytes))
-        val file = writeApk(dir, t, bytes)
+        verifier.facts = goodFacts(t)
+        writeApk(dir, t, bytes)
         seedCompleted(dir, downloader, t)
         repo.cleanupAfterInstall()
         advanceUntilIdle()
         assertTrue(store.data["download.record"]!!.isNotBlank())
 
-        val (repo2, downloader2, _) = harness(dir, installedCode = 140)
+        val (repoEqualStable, downloaderEqualStable, verifierEqualStable) =
+            harness(dir, installedCode = 130)
+        verifierEqualStable.facts = goodFacts(t)
+        writeApk(dir, t, bytes)
+        seedCompleted(dir, downloaderEqualStable, t)
+        repoEqualStable.cleanupAfterInstall()
+        advanceUntilIdle()
+        assertEquals("", store.data["download.record"])
+        assertEquals(listOf(55L), downloaderEqualStable.cancelled)
+
+        val (repo2, downloader2, verifier2) = harness(dir, installedCode = 140)
+        verifier2.facts = goodFacts(t)
+        writeApk(dir, t, bytes)
         seedCompleted(dir, downloader2, t)
         repo2.cleanupAfterInstall()
         advanceUntilIdle()
@@ -602,14 +687,33 @@ class DefaultUpdateDownloadRepositoryTest {
         )
         repo.restore()
         advanceUntilIdle()
+        assertTrue(repo.observe().take(1).toList().single() is UpdateDownloadState.Idle)
+        assertEquals("", store.data["download.record"])
+        repo.cancel()
+        advanceUntilIdle()
+        assertTrue(downloader.cancelled.isEmpty())
+
+        val observer = launch { repo.observe().collect {} }
+        runCurrent()
+        repo.start(t)
+        runCurrent()
+        val id = downloader.enqueued.single()
+        downloader.queries[id] = UpdateDownloadQuery(
+            UpdateDownloadStatus.Running, 1, 100, false,
+            localPath = null,
+        )
+        advanceTimeBy(600)
+        runCurrent()
         val state = repo.observe().take(1).toList().single()
         assertEquals(
             UpdateDownloadFailure.MissingTask,
             (state as UpdateDownloadState.Failed).reason,
         )
         repo.cancel()
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(downloader.cancelled.isEmpty())
+        observer.cancel()
+        runCurrent()
     }
 
     @Test
@@ -628,13 +732,10 @@ class DefaultUpdateDownloadRepositoryTest {
             store.data["download.record"] = corrupt
             val (repo, downloader, _) = harness(tmp.newFolder())
             repo.restore()
-            runCurrent()
+            advanceUntilIdle()
             val state = repo.observe().take(1).toList().single()
-            assertTrue(state is UpdateDownloadState.Failed)
-            assertEquals(
-                UpdateDownloadFailure.Storage,
-                (state as UpdateDownloadState.Failed).reason,
-            )
+            assertTrue(state is UpdateDownloadState.Idle)
+            assertEquals("", store.data["download.record"])
             assertTrue(downloader.cancelled.isEmpty())
         }
     }
@@ -688,15 +789,46 @@ class DefaultUpdateDownloadRepositoryTest {
         val t = target(apkSize = bytes.size.toLong(), sha = sha256(bytes))
         verifier.facts = goodFacts(t)
         verifier.gate = CompletableDeferred()
-        writeApk(dir, t, bytes)
+        val restoredFile = writeApk(dir, t, bytes)
         seedCompleted(dir, downloader, t)
         repo.restore()
         advanceUntilIdle()
-        File(dir, fileName(t.identity)).writeBytes("tampered-apk!!".toByteArray())
+        restoredFile.writeBytes("tampered-apk!!".toByteArray())
         verifier.gate!!.complete(Unit)
         advanceUntilIdle()
-        val state = repo.observe().take(1).toList().single()
-        assertTrue(state is UpdateDownloadState.Failed)
+        val restoredState = repo.observe().take(1).toList().single()
+        assertTrue(restoredState is UpdateDownloadState.Idle)
+        assertTrue(!restoredFile.exists())
+        assertEquals("", store.data["download.record"])
+
+        verifier.gate = CompletableDeferred()
+        val observer = launch { repo.observe().collect {} }
+        runCurrent()
+        repo.start(t)
+        runCurrent()
+        val activeId = downloader.enqueued.single()
+        val activeFile = writeApk(dir, t, bytes)
+        downloader.queries[activeId] = UpdateDownloadQuery(
+            status = UpdateDownloadStatus.Successful,
+            bytesDownloaded = bytes.size.toLong(),
+            totalBytes = bytes.size.toLong(),
+            waiting = false,
+            localPath = activeFile.absolutePath,
+            remoteUri = t.apkDownloadUrl,
+            title = t.apkName,
+        )
+        advanceTimeBy(600)
+        runCurrent()
+        activeFile.writeBytes("tampered-apk!!".toByteArray())
+        verifier.gate!!.complete(Unit)
+        runCurrent()
+        runCurrent()
+        val activeState = repo.observe().take(1).toList().single()
+        assertTrue(activeState is UpdateDownloadState.Failed)
+        assertTrue(!activeFile.exists())
+        assertEquals("", store.data["download.record"])
+        observer.cancel()
+        runCurrent()
     }
 
     @Test
@@ -801,8 +933,14 @@ class DefaultUpdateDownloadRepositoryTest {
         val dir = tmp.newFolder()
         val (repo, downloader, _) = harness(dir)
         val t = target()
-        store.data["download.record"] = recordJson(t, 55)
-        downloader.queries[55] = UpdateDownloadQuery(
+        downloader.populateLocalPathOnEnqueue = false
+
+        val observer = launch { repo.observe().collect {} }
+        runCurrent()
+        repo.start(t)
+        runCurrent()
+        val firstId = downloader.enqueued.single()
+        downloader.queries[firstId] = UpdateDownloadQuery(
             status = UpdateDownloadStatus.Failed,
             bytesDownloaded = 0,
             totalBytes = -1,
@@ -812,19 +950,22 @@ class DefaultUpdateDownloadRepositoryTest {
             title = t.apkName,
             failure = UpdateDownloadFailure.Network,
         )
-        repo.restore()
-        advanceUntilIdle()
+        advanceTimeBy(600)
+        runCurrent()
 
         val failed = repo.observe().take(1).toList().single()
         assertEquals(
             UpdateDownloadFailure.Network,
             (failed as UpdateDownloadState.Failed).reason,
         )
+        assertEquals(listOf(firstId), downloader.cancelled)
+        assertEquals("", store.data["download.record"])
 
         repo.start(t)
-        advanceUntilIdle()
-        assertEquals(listOf(55L), downloader.cancelled)
-        assertEquals(1, downloader.enqueued.size)
+        runCurrent()
+        assertEquals(2, downloader.enqueued.size)
+        observer.cancel()
+        runCurrent()
     }
 
     @Test
@@ -844,12 +985,34 @@ class DefaultUpdateDownloadRepositoryTest {
         )
         repo.restore()
         advanceUntilIdle()
+        assertTrue(repo.observe().take(1).toList().single() is UpdateDownloadState.Idle)
+        assertEquals("", store.data["download.record"])
+        assertTrue(downloader.cancelled.isEmpty())
+
+        val observer = launch { repo.observe().collect {} }
+        runCurrent()
+        repo.start(t)
+        runCurrent()
+        val activeId = downloader.enqueued.single()
+        downloader.queries[activeId] = UpdateDownloadQuery(
+            status = UpdateDownloadStatus.Successful,
+            bytesDownloaded = t.apkSize,
+            totalBytes = t.apkSize,
+            waiting = false,
+            localPath = null,
+            remoteUri = t.apkDownloadUrl,
+            title = t.apkName,
+        )
+        advanceTimeBy(600)
+        runCurrent()
 
         val state = repo.observe().take(1).toList().single()
         assertEquals(
             UpdateDownloadFailure.MissingTask,
             (state as UpdateDownloadState.Failed).reason,
         )
+        assertTrue(downloader.cancelled.isEmpty())
+        observer.cancel()
     }
 
     @Test
@@ -903,15 +1066,54 @@ class DefaultUpdateDownloadRepositoryTest {
             repo.restore()
             advanceUntilIdle()
 
+            assertTrue(repo.observe().take(1).toList().single() is UpdateDownloadState.Idle)
+            assertEquals("", store.data["download.record"])
+            repo.cancel()
+            advanceUntilIdle()
+            assertTrue(downloader.cancelled.isEmpty())
+
+            val observer = launch { repo.observe().collect {} }
+            runCurrent()
+            repo.start(t)
+            runCurrent()
+            val activeId = downloader.enqueued.single()
+            downloader.queries[activeId] = queryCase
+            advanceTimeBy(600)
+            runCurrent()
             val state = repo.observe().take(1).toList().single()
             assertEquals(
                 UpdateDownloadFailure.MissingTask,
                 (state as UpdateDownloadState.Failed).reason,
             )
             repo.cancel()
-            advanceUntilIdle()
+            runCurrent()
             assertTrue(downloader.cancelled.isEmpty())
+            observer.cancel()
+            runCurrent()
         }
+    }
+
+    @Test
+    fun `task cancelled externally while page is inactive resets to idle on next restore`() = runTest {
+        val dir = tmp.newFolder()
+        val (repo, downloader, _) = harness(dir)
+        val t = target()
+        val observer = launch { repo.observe().collect {} }
+        runCurrent()
+        repo.start(t)
+        runCurrent()
+        val id = downloader.enqueued.single()
+        val apk = writeApk(dir, t, "partial".toByteArray())
+
+        observer.cancel()
+        runCurrent()
+        downloader.queries.remove(id)
+
+        repo.restore()
+        advanceUntilIdle()
+        assertTrue(repo.observe().take(1).toList().single() is UpdateDownloadState.Idle)
+        assertEquals("", store.data["download.record"])
+        assertTrue(!apk.exists())
     }
 
     private fun recordJson(t: UpdateRelease, id: Long): String = """

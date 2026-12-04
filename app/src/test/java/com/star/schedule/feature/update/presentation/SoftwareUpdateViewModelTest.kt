@@ -563,6 +563,85 @@ class SoftwareUpdateViewModelTest {
         assertTrue(second!!.token > first!!.token)
     }
 
+    @Test
+    fun `pre-existing failed download state on page entry does not prompt a ghost error`() =
+        runTest(dispatcher) {
+            downloadRepository.state.value = UpdateDownloadState.Failed(
+                release(130),
+                UpdateDownloadFailure.MissingTask,
+            )
+            val viewModel = createViewModel()
+            viewModel.setPageActive(true)
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.problemMessage)
+            assertEquals(UpdateDownloadState.Idle, viewModel.downloadState.value)
+
+            viewModel.download(release(130))
+            runCurrent()
+            downloadRepository.state.value = UpdateDownloadState.Failed(
+                release(130),
+                UpdateDownloadFailure.Network,
+            )
+            runCurrent()
+            assertEquals(
+                UpdateProblem.Download(UpdateDownloadFailure.Network),
+                viewModel.uiState.value.problemMessage?.problem,
+            )
+        }
+
+    @Test
+    fun `reopening page with a new view model after download failure does not repeat prompt`() =
+        runTest(dispatcher) {
+            val firstPage = createViewModel()
+            firstPage.setPageActive(true)
+            runCurrent()
+            downloadRepository.state.value = UpdateDownloadState.Failed(
+                release(130),
+                UpdateDownloadFailure.MissingTask,
+            )
+            runCurrent()
+            val message = firstPage.uiState.value.problemMessage
+            assertEquals(
+                UpdateProblem.Download(UpdateDownloadFailure.MissingTask),
+                message?.problem,
+            )
+            firstPage.onProblemMessageShown(message!!.token)
+            firstPage.setPageActive(false)
+            runCurrent()
+
+            val secondPage = createViewModel()
+            secondPage.setPageActive(true)
+            advanceUntilIdle()
+            assertNull(secondPage.uiState.value.problemMessage)
+            assertEquals(UpdateDownloadState.Idle, secondPage.downloadState.value)
+        }
+
+    @Test
+    fun `fresh check result clears superseded failed download target`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        viewModel.setPageActive(true)
+        advanceUntilIdle()
+
+        downloadRepository.state.value = UpdateDownloadState.Failed(
+            release(130),
+            UpdateDownloadFailure.Network,
+        )
+        runCurrent()
+        assertTrue(viewModel.downloadState.value is UpdateDownloadState.Failed)
+
+        repository.nextResult = UpdateCheckResult(
+            target = null,
+            displayedRelease = release(120),
+            issues = emptyList(),
+            checkedAtEpochMillis = 2,
+            includeSnapshots = false,
+        )
+        viewModel.checkNow()
+        advanceUntilIdle()
+        assertEquals(UpdateDownloadState.Idle, viewModel.downloadState.value)
+    }
+
     private companion object {
         const val SHA_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         const val SHA_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

@@ -2,6 +2,7 @@ package com.star.schedule.feature.update.data
 
 import com.star.schedule.feature.update.domain.CurrentInstallation
 import com.star.schedule.feature.update.domain.UpdateCacheStore
+import com.star.schedule.feature.update.domain.UpdateChannel
 import com.star.schedule.feature.update.domain.UpdateDownloadFailure
 import com.star.schedule.feature.update.domain.UpdateDownloadQuery
 import com.star.schedule.feature.update.domain.UpdateDownloadRepository
@@ -55,9 +56,13 @@ class DefaultUpdateDownloadRepository(
     private var observers = 0
     private var pollJob: Job? = null
     private var verifyJob: Job? = null
+    private var verifyingFromRestore = false
     private var restoreJob: Deferred<Unit>? = null
     private var prepareJob: Deferred<UpdateInstallPreparation>? = null
     private val mutationMutex = Mutex()
+
+    private fun hasActiveObservers(): Boolean =
+        synchronized(this@DefaultUpdateDownloadRepository) { observers > 0 }
 
     override fun observe(): Flow<UpdateDownloadState> = flow {
         val first = synchronized(this@DefaultUpdateDownloadRepository) {
@@ -80,10 +85,15 @@ class DefaultUpdateDownloadRepository(
         if (pollJob?.isActive == true) return
         pollJob = scope.launch(ioDispatcher) {
             ensureRestored()
-            val verifying = _state.value as? UpdateDownloadState.Verifying
+            val (verifying, fromRestore, gen) = lock.withLock {
+                Triple(
+                    _state.value as? UpdateDownloadState.Verifying,
+                    verifyingFromRestore,
+                    generation,
+                )
+            }
             if (verifying != null && verifyJob?.isActive != true) {
-                val gen = lock.withLock { generation }
-                beginVerify(verifying.target, gen)
+                beginVerify(verifying.target, gen, fromRestore = fromRestore)
             }
             while (isActive) {
                 pollOnce()
@@ -99,7 +109,31 @@ class DefaultUpdateDownloadRepository(
         verifyJob = null
     }
 
-    override suspend fun restore() = ensureRestored()
+    override suspend fun restore() {
+        val job = lock.withLock {
+            val activeRestore = restoreJob
+            if (activeRestore?.isActive == true) {
+                return@withLock activeRestore
+            }
+            if (_state.value is UpdateDownloadState.Failed) {
+                generation += 1
+                _state.value = UpdateDownloadState.Idle
+            }
+            val shouldRevalidate = restoreJob == null ||
+                (!hasActiveObservers() && (
+                    _state.value is UpdateDownloadState.Idle ||
+                        _state.value is UpdateDownloadState.Downloading ||
+                        _state.value is UpdateDownloadState.Ready
+                    ))
+            if (shouldRevalidate) {
+                scope.async(ioDispatcher) { restoreInternal() }
+                    .also { restoreJob = it }
+            } else {
+                restoreJob
+            }
+        }
+        job?.await()
+    }
 
     private suspend fun ensureRestored() {
         val job = lock.withLock {
@@ -212,6 +246,7 @@ class DefaultUpdateDownloadRepository(
                 ),
             )
         } else {
+            cleanupFailedGeneration(gen)
             publish(gen, UpdateDownloadState.Failed(ready.target, failure))
             UpdateInstallPreparation.Failure(failure)
         }
@@ -223,10 +258,7 @@ class DefaultUpdateDownloadRepository(
             val result = withContext(ioDispatcher) { readRecord() }
             if (result is RecordResult.Valid) {
                 val target = result.record.toRelease()
-                val installedDone = installed.versionCode > target.versionCode ||
-                    (installed.versionName == target.versionName &&
-                        installed.commitSha == target.commitSha)
-                if (installedDone) {
+                if (isAlreadyInstalled(target)) {
                     val gen = lock.withLock {
                         generation += 1
                         generation
@@ -243,7 +275,17 @@ class DefaultUpdateDownloadRepository(
     }
 
     private suspend fun restoreInternal() {
-        val gen = lock.withLock { generation }
+        val (gen, currentReady) = lock.withLock {
+            generation to (_state.value as? UpdateDownloadState.Ready)
+        }
+        if (currentReady != null) {
+            val readyValid = !isAlreadyInstalled(currentReady.target) &&
+                fileFor(currentReady.target.identity)?.isFile == true
+            if (readyValid) return
+            cleanupFailedGeneration(gen)
+            publish(gen, UpdateDownloadState.Idle)
+            return
+        }
         when (val result = readRecord()) {
             RecordResult.Absent -> {
                 publish(gen, UpdateDownloadState.Idle)
@@ -251,24 +293,13 @@ class DefaultUpdateDownloadRepository(
             }
 
             RecordResult.Failure -> {
-                publish(
-                    gen,
-                    UpdateDownloadState.Failed(null, UpdateDownloadFailure.Storage),
-                )
+                publish(gen, UpdateDownloadState.Idle)
                 return
             }
 
             RecordResult.Invalid -> {
-                try {
-                    recordStore.write(RECORD_KEY, "")
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                }
-                publish(
-                    gen,
-                    UpdateDownloadState.Failed(null, UpdateDownloadFailure.Storage),
-                )
+                cleanupFailedGeneration(gen)
+                publish(gen, UpdateDownloadState.Idle)
                 return
             }
 
@@ -278,41 +309,51 @@ class DefaultUpdateDownloadRepository(
 
     private suspend fun restoreRecord(gen: Long, record: DownloadRecord) {
         val target = record.toRelease()
+        if (isAlreadyInstalled(target)) {
+            cleanupFailedGeneration(gen)
+            publish(gen, UpdateDownloadState.Idle)
+            return
+        }
         val query = try {
             downloader.query(record.downloadId)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            publish(
-                gen,
-                UpdateDownloadState.Failed(target, UpdateDownloadFailure.Unknown),
-            )
+            publish(gen, UpdateDownloadState.Idle)
             return
         }
-        val next = when {
-            query == null || !queryOwns(query, record) ->
-                UpdateDownloadState.Failed(target, UpdateDownloadFailure.MissingTask)
+        when {
+            query == null || !queryOwns(query, record) -> {
+                cleanupFailedGeneration(gen)
+                publish(gen, UpdateDownloadState.Idle)
+            }
 
-            query.status == UpdateDownloadStatus.Successful ->
-                UpdateDownloadState.Verifying(target)
+            query.status == UpdateDownloadStatus.Successful -> {
+                if (fileFor(target.identity)?.isFile != true) {
+                    cleanupFailedGeneration(gen)
+                    publish(gen, UpdateDownloadState.Idle)
+                } else {
+                    if (publish(gen, UpdateDownloadState.Verifying(target), verifyingRestore = true)) {
+                        beginVerify(target, gen, fromRestore = true)
+                    }
+                }
+            }
 
-            query.status == UpdateDownloadStatus.Failed ->
-                UpdateDownloadState.Failed(
+            query.status == UpdateDownloadStatus.Failed -> {
+                cleanupFailedGeneration(gen)
+                publish(gen, UpdateDownloadState.Idle)
+            }
+
+            else -> publish(
+                gen,
+                UpdateDownloadState.Downloading(
                     target,
-                    query.failure ?: UpdateDownloadFailure.Network,
-                )
-
-            else -> UpdateDownloadState.Downloading(
-                target,
-                record.downloadId,
-                query.bytesDownloaded,
-                query.totalBytes.takeIf { it > 0 },
-                query.waiting,
+                    record.downloadId,
+                    query.bytesDownloaded,
+                    query.totalBytes.takeIf { it > 0 },
+                    query.waiting,
+                ),
             )
-        }
-        publish(gen, next)
-        if (next is UpdateDownloadState.Verifying) {
-            beginVerify(target, gen)
         }
     }
 
@@ -328,26 +369,35 @@ class DefaultUpdateDownloadRepository(
             return
         }
         when {
-            query == null -> publish(
-                gen,
-                UpdateDownloadState.Failed(state.target, UpdateDownloadFailure.MissingTask),
-            )
+            query == null -> {
+                cleanupFailedGeneration(gen)
+                publish(
+                    gen,
+                    UpdateDownloadState.Failed(state.target, UpdateDownloadFailure.MissingTask),
+                )
+            }
 
-            !queryOwns(query, state.target) -> publish(
-                gen,
-                UpdateDownloadState.Failed(state.target, UpdateDownloadFailure.MissingTask),
-            )
+            !queryOwns(query, state.target) -> {
+                cleanupFailedGeneration(gen)
+                publish(
+                    gen,
+                    UpdateDownloadState.Failed(state.target, UpdateDownloadFailure.MissingTask),
+                )
+            }
 
             query.status == UpdateDownloadStatus.Successful ->
-                beginVerify(state.target, gen)
+                beginVerify(state.target, gen, fromRestore = false)
 
-            query.status == UpdateDownloadStatus.Failed -> publish(
-                gen,
-                UpdateDownloadState.Failed(
-                    state.target,
-                    query.failure ?: UpdateDownloadFailure.Network,
-                ),
-            )
+            query.status == UpdateDownloadStatus.Failed -> {
+                cleanupFailedGeneration(gen)
+                publish(
+                    gen,
+                    UpdateDownloadState.Failed(
+                        state.target,
+                        query.failure ?: UpdateDownloadFailure.Network,
+                    ),
+                )
+            }
 
             else -> publish(
                 gen,
@@ -360,10 +410,15 @@ class DefaultUpdateDownloadRepository(
         }
     }
 
-    private suspend fun beginVerify(target: UpdateRelease, expectedGen: Long) {
+    private suspend fun beginVerify(
+        target: UpdateRelease,
+        expectedGen: Long,
+        fromRestore: Boolean = false,
+    ) {
         val gen = lock.withLock {
             if (expectedGen != generation) return@withLock null
             if (verifyJob?.isActive == true) return@withLock null
+            verifyingFromRestore = fromRestore
             _state.value = UpdateDownloadState.Verifying(target)
             generation
         } ?: return
@@ -375,14 +430,19 @@ class DefaultUpdateDownloadRepository(
             } catch (_: Exception) {
                 UpdateDownloadFailure.Unknown
             }
-            publish(
-                gen,
-                if (failure == null) {
-                    UpdateDownloadState.Ready(target)
-                } else {
-                    UpdateDownloadState.Failed(target, failure)
-                },
-            )
+            if (failure == null) {
+                publish(gen, UpdateDownloadState.Ready(target))
+            } else {
+                cleanupFailedGeneration(gen)
+                publish(
+                    gen,
+                    if (fromRestore) {
+                        UpdateDownloadState.Idle
+                    } else {
+                        UpdateDownloadState.Failed(target, failure)
+                    },
+                )
+            }
         }
     }
 
@@ -537,8 +597,13 @@ class DefaultUpdateDownloadRepository(
 
             is RecordResult.Valid -> result.record
         }
+        val target = record.toRelease()
+        var query: UpdateDownloadQuery? = null
+        var owned = false
         val queryError = try {
-            if (claimTask(record)) {
+            query = downloader.query(record.downloadId)
+            owned = query != null && queryOwns(query, record)
+            if (owned) {
                 try {
                     downloader.cancel(record.downloadId)
                 } catch (error: CancellationException) {
@@ -554,8 +619,10 @@ class DefaultUpdateDownloadRepository(
             true
         }
         if (queryError) return UpdateDownloadFailure.Storage
-        val file = fileFor(record.toRelease().identity)
-        if (file != null && file.exists() && !file.delete()) {
+        val file = fileFor(target.identity)
+        val foreignUsesSameFile = !owned && query?.localPath != null &&
+            runCatching { File(query.localPath).canonicalFile }.getOrNull() == file
+        if (file != null && !foreignUsesSameFile && file.exists() && !file.delete()) {
             return UpdateDownloadFailure.Storage
         }
         return try {
@@ -568,10 +635,19 @@ class DefaultUpdateDownloadRepository(
         }
     }
 
-    private suspend fun claimTask(record: DownloadRecord): Boolean {
-        val query = downloader.query(record.downloadId) ?: return false
-        return queryOwns(query, record)
+    private suspend fun cleanupFailedGeneration(expectedGen: Long) {
+        mutationMutex.withLock {
+            val stillCurrent = lock.withLock { expectedGen == generation }
+            if (!stillCurrent) return@withLock
+            withContext(ioDispatcher) { clearOwnedArtifacts() }
+        }
     }
+
+    private fun isAlreadyInstalled(target: UpdateRelease): Boolean =
+        installed.versionCode > target.versionCode ||
+            (installed.versionCode == target.versionCode &&
+                (target.channel == UpdateChannel.Stable ||
+                    installed.commitSha == target.commitSha))
 
     private fun queryOwns(
         query: UpdateDownloadQuery,
@@ -638,9 +714,18 @@ class DefaultUpdateDownloadRepository(
             state is UpdateDownloadState.Verifying ||
             state is UpdateDownloadState.Ready
 
-    private suspend fun publish(gen: Long, next: UpdateDownloadState): Boolean =
+    private suspend fun publish(
+        gen: Long,
+        next: UpdateDownloadState,
+        verifyingRestore: Boolean = false,
+    ): Boolean =
         lock.withLock {
             if (gen == generation) {
+                if (next !is UpdateDownloadState.Verifying) {
+                    verifyingFromRestore = false
+                } else {
+                    verifyingFromRestore = verifyingRestore
+                }
                 _state.value = next
                 true
             } else {
