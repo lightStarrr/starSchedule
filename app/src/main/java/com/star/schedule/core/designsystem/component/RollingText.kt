@@ -180,6 +180,10 @@ fun RollingText(
         scope.launch {
             exitJobs.joinAll()
             ghosts.removeAll(exiting)
+            if (ghosts.isEmpty() && current.isEmpty()) {
+                state.heightJob?.cancel()
+                animatedHeightPx.snapTo(state.currentLayoutHeightPx)
+            }
         }
     }
 
@@ -246,12 +250,22 @@ fun RollingText(
             } else {
                 targetHeightPx
             }
+            val oldList = if (state.inFallback || state.lastText == null) {
+                emptyList()
+            } else {
+                current.toList()
+            }
+            val newParts = if (overflowed) emptyList() else text.rollGlyphs()
+
             if (!state.heightInitialized) {
                 animatedHeightPx.snapTo(targetHeightPx)
                 state.heightInitialized = true
-            } else if (overflowed) {
+            } else if (overflowed || oldList.isEmpty()) {
                 state.heightJob?.cancel()
                 animatedHeightPx.snapTo(targetHeightPx)
+            } else if (newParts.isEmpty()) {
+                // 退场到空文本期间保持旧高度，避免外层容器与引号提前塌缩；待 ghosts 全部退场后再归位。
+                state.heightJob?.cancel()
             } else if (abs(animatedHeightPx.targetValue - targetHeightPx) > 0.5f) {
                 state.heightJob?.cancel()
                 state.heightJob = scope.launch {
@@ -267,13 +281,7 @@ fun RollingText(
                 state.lastText = text
                 return@LaunchedEffect
             }
-            val newParts = text.rollGlyphs()
             val newBoxes = glyphBoxes(layout, text)
-            val oldList = if (state.inFallback || state.lastText == null) {
-                emptyList()
-            } else {
-                current.toList()
-            }
             // 字的 x/y 就是它在旧排版里的位置，不必再测量旧文本。
             val oldPos = oldList.map { it.x to it.y }
             val oldParts = oldList.map { it.text }
