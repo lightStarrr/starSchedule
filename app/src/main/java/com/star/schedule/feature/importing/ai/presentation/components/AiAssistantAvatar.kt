@@ -14,8 +14,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,8 +46,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
+import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -88,6 +93,7 @@ fun AiAssistantAvatar(
     gazeTargetOffsetProvider: (() -> Offset?)? = null,
     gazeActive: Boolean = false,
     inspectingDetail: Boolean = false,
+    thinking: Boolean = false,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val coroutineScope = rememberCoroutineScope()
@@ -104,9 +110,41 @@ fun AiAssistantAvatar(
     } else {
         expression
     }
+    val effectiveThinking = thinking &&
+        !isDragging &&
+        effectiveExpression == AiAssistantExpression.Neutral
 
     val currentExpression by rememberUpdatedState(effectiveExpression)
+    val currentEffectiveThinking by rememberUpdatedState(effectiveThinking)
     val autoBlinkFactor = remember { Animatable(0f) }
+    val thinkingChoreographer = remember { AiAvatarThinkingChoreographer() }
+    var thinkingPose by remember { mutableStateOf(AiAvatarThinkingPose.Neutral) }
+
+    LaunchedEffect(effectiveThinking, animationsEnabled) {
+        if (!animationsEnabled) {
+            thinkingChoreographer.snapToIdle()
+            thinkingPose = thinkingChoreographer.currentPose
+            return@LaunchedEffect
+        }
+        var lastNanos = 0L
+        while (true) {
+            val settled = withFrameNanos { frameNanos ->
+                val dtSec = if (lastNanos == 0L) {
+                    0.016f
+                } else {
+                    ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                }
+                lastNanos = frameNanos
+                val active = currentEffectiveThinking
+                thinkingPose = thinkingChoreographer.step(
+                    dtSeconds = dtSec,
+                    thinking = active,
+                )
+                !active && thinkingChoreographer.isSettledIdle
+            }
+            if (settled) break
+        }
+    }
 
     LaunchedEffect(idleBlink, animationsEnabled) {
         autoBlinkFactor.snapTo(0f)
@@ -118,7 +156,8 @@ fun AiAssistantAvatar(
         val random = Random.Default
         while (true) {
             delay(random.nextLong(IDLE_BLINK_MIN_MS, IDLE_BLINK_MAX_MS))
-            val canBlink = currentExpression != AiAssistantExpression.Wink &&
+            val canBlink = !currentEffectiveThinking &&
+                currentExpression != AiAssistantExpression.Wink &&
                 currentExpression != AiAssistantExpression.Happy &&
                 currentExpression != AiAssistantExpression.Blink
             if (canBlink) {
@@ -346,34 +385,60 @@ fun AiAssistantAvatar(
                 DRAG_MAX_TILT_DEG * 1.3f,
             )
 
+            val pose = thinkingPose
+            val thinkWeight = pose.blendWeight.coerceIn(0f, 1f)
+            val combinedTiltDeg = tiltDeg + pose.tiltDegrees
+
             withTransform({
                 translate(left = offsetX + currentDrag.x, top = offsetY + currentDrag.y)
                 scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+                if (abs(pose.translateX) > 0.01f || abs(pose.translateY) > 0.01f) {
+                    translate(left = pose.translateX, top = pose.translateY)
+                }
                 val pivot = Offset(VIEWPORT_CENTER, VIEWPORT_CENTER)
                 if (pullMag > 0.001f) {
                     rotate(degrees = pullAngleDeg, pivot = pivot)
                     scale(scaleX = stretchAlongDrag, scaleY = squashPerpDrag, pivot = pivot)
                     rotate(degrees = -pullAngleDeg, pivot = pivot)
                 }
-                if (abs(tiltDeg) > 0.01f) {
-                    rotate(degrees = tiltDeg, pivot = pivot)
+                if (abs(combinedTiltDeg) > 0.01f) {
+                    rotate(degrees = combinedTiltDeg, pivot = pivot)
+                }
+                if (abs(pose.scaleX - 1f) > 0.001f || abs(pose.scaleY - 1f) > 0.001f) {
+                    scale(scaleX = pose.scaleX, scaleY = pose.scaleY, pivot = pivot)
                 }
             }) {
-                drawPath(path = bodyPath, color = bodyColor)
+                if (abs(pose.bodySpinDegrees % 360f) > 0.01f) {
+                    withTransform({
+                        rotate(
+                            degrees = pose.bodySpinDegrees,
+                            pivot = Offset(VIEWPORT_CENTER, VIEWPORT_CENTER),
+                        )
+                    }) {
+                        drawPath(path = bodyPath, color = bodyColor)
+                    }
+                } else {
+                    drawPath(path = bodyPath, color = bodyColor)
+                }
 
                 val gazeWeight = gazeBlendState.value.coerceIn(0f, 1f)
-                val eyeOffsetX = lerp(eyeOffsetXState.value, gazeEyeX, gazeWeight)
-                val currentEyeCenterY = EYE_CENTER_Y + lerp(eyeOffsetYState.value, gazeEyeY, gazeWeight)
+                val baseEyeX = lerp(eyeOffsetXState.value, pose.eyeOffsetX, thinkWeight)
+                val baseEyeY = lerp(eyeOffsetYState.value, pose.eyeOffsetY, thinkWeight)
+                val eyeOffsetX = lerp(baseEyeX, gazeEyeX, gazeWeight)
+                val currentEyeCenterY = EYE_CENTER_Y + lerp(baseEyeY, gazeEyeY, gazeWeight)
                 val allowAutoBlink = effectiveExpression != AiAssistantExpression.Wink &&
                     effectiveExpression != AiAssistantExpression.Happy
                 val blinkWeight = if (allowAutoBlink) autoBlinkFactor.value.coerceIn(0f, 1f) else 0f
-                val eyeHeight = lerp(eyeHeightState.value, EYE_BLINK_HEIGHT, blinkWeight)
+                val baseLeftHeight = lerp(eyeHeightState.value, pose.leftEyeHeight, thinkWeight)
+                val baseRightHeight = lerp(eyeHeightState.value, pose.rightEyeHeight, thinkWeight)
+                val leftEyeHeight = lerp(baseLeftHeight, EYE_BLINK_HEIGHT, blinkWeight)
+                val rightEyeHeight = lerp(baseRightHeight, EYE_BLINK_HEIGHT, blinkWeight)
 
                 drawMorphingEye(
                     eyePath = eyePath,
                     capsuleCenterX = LEFT_EYE_CENTER_X + eyeOffsetX,
                     capsuleCenterY = currentEyeCenterY,
-                    capsuleHeight = eyeHeight,
+                    capsuleHeight = leftEyeHeight,
                     chevronTop = LEFT_CHEVRON_TOP,
                     chevronMid = LEFT_CHEVRON_MID,
                     chevronBottom = LEFT_CHEVRON_BOTTOM,
@@ -384,7 +449,7 @@ fun AiAssistantAvatar(
                     eyePath = eyePath,
                     capsuleCenterX = RIGHT_EYE_CENTER_X + eyeOffsetX,
                     capsuleCenterY = currentEyeCenterY,
-                    capsuleHeight = eyeHeight,
+                    capsuleHeight = rightEyeHeight,
                     chevronTop = RIGHT_CHEVRON_TOP,
                     chevronMid = RIGHT_CHEVRON_MID,
                     chevronBottom = RIGHT_CHEVRON_BOTTOM,
@@ -544,3 +609,19 @@ private const val DRAG_MAX_TILT_DEG = 3.5f
 
 private const val BODY_PATH_DATA =
     "M21 148C7.9 132.34 0 112.13 0 90.0601C0 40.3201 40.11 0 89.6 0C111.99 0 132.47 8.25991 148.17 21.9099C163.84 8.25991 184.27 0 206.61 0C255.98 0 296 40.3201 296 90.0601C296 112.13 288.12 132.34 275.05 148C288.12 163.66 296 183.87 296 205.94C296 255.68 255.98 296 206.61 296C184.27 296 163.84 287.74 148.17 274.09C132.47 287.74 111.99 296 89.6 296C40.11 296 0 255.68 0 205.94C0 183.87 7.9 163.66 21 148Z"
+
+@Preview(name = "AI Avatar Thinking", showBackground = true)
+@Composable
+private fun AiAssistantAvatarThinkingPreview() {
+    StarScheduleTheme(dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Box(modifier = Modifier.padding(32.dp)) {
+                AiAssistantAvatar(
+                    thinking = true,
+                    interactive = true,
+                    modifier = Modifier.size(136.dp),
+                )
+            }
+        }
+    }
+}

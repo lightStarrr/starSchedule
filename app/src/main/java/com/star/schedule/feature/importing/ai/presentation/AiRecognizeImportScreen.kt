@@ -94,6 +94,7 @@ import com.star.schedule.feature.importing.ai.domain.tool.formatAiToolAttachment
 import com.star.schedule.feature.importing.ai.domain.tool.resolveAiVisualCropRegion
 import com.star.schedule.feature.importing.ai.presentation.components.AiAssistantAvatar
 import com.star.schedule.feature.importing.ai.presentation.components.AiAssistantExpression
+import com.star.schedule.feature.importing.ai.presentation.components.resolveAvatarThinkingDelayMs
 import com.star.schedule.feature.importing.ai.presentation.components.FloatingAttachmentItem
 import com.star.schedule.feature.importing.ai.presentation.components.FloatingAttachmentOrbitOverlay
 import com.star.schedule.feature.importing.ai.presentation.components.FloatingOrbitMode
@@ -396,13 +397,42 @@ private fun AiRecognizeImportScreen(
     } else {
         null
     }
+    val activeFileTool = if (focusedAttachmentItemId != null) {
+        (runState.orbitCaption as? AiOrbitCaption.Tool)?.activity
+    } else {
+        null
+    }
+    val isRunningWithoutQuestion = stage == AiRecognizeStage.Orbiting &&
+        runState is AiRecognizeRunUiState.Running &&
+        activeQuestion == null
+    var isAvatarThinking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isRunningWithoutQuestion, focusedAttachmentItemId, focusedCropBox, activeFileTool) {
+        val delayMs = resolveAvatarThinkingDelayMs(
+            isRunningWithoutQuestion = isRunningWithoutQuestion,
+            focusedAttachmentItemId = focusedAttachmentItemId,
+        )
+        if (delayMs == null) {
+            isAvatarThinking = false
+            return@LaunchedEffect
+        }
+        if (focusedAttachmentItemId != null) {
+            isAvatarThinking = false
+            delay(delayMs)
+            isAvatarThinking = true
+        } else if (!isAvatarThinking) {
+            delay(delayMs)
+            isAvatarThinking = true
+        }
+    }
+
     val currentFocusedAttachmentItemId by rememberUpdatedState(focusedAttachmentItemId)
     val currentFocusedCropBox by rememberUpdatedState(focusedCropBox)
     val gazeCropScanSpanXPx = with(density) { GAZE_CROP_SCAN_SPAN_X.toPx() }
     val gazeCropScanSpanYPx = with(density) { GAZE_CROP_SCAN_SPAN_Y.toPx() }
     val inspectAvatarLeanYPx = with(density) { INSPECT_AVATAR_LEAN_Y.toPx() }
     val inspectLeanState = animateFloatAsState(
-        targetValue = if (focusedCropBox != null) 1f else 0f,
+        targetValue = if (focusedCropBox != null && !isAvatarThinking) 1f else 0f,
         animationSpec = if (animationsEnabled) {
             spring(dampingRatio = 0.82f, stiffness = 280f)
         } else {
@@ -604,8 +634,9 @@ private fun AiRecognizeImportScreen(
                     AiAssistantAvatar(
                         expression = expression,
                         interactive = true,
-                        gazeActive = focusedAttachmentItemId != null,
-                        inspectingDetail = focusedCropBox != null,
+                        gazeActive = focusedAttachmentItemId != null && !isAvatarThinking,
+                        inspectingDetail = focusedCropBox != null && !isAvatarThinking,
+                        thinking = isAvatarThinking,
                         gazeTargetOffsetProvider = {
                             val baseOffset = currentFocusedAttachmentItemId?.let { itemOffsetProviders[it]?.invoke() }
                             if (baseOffset != null) {
