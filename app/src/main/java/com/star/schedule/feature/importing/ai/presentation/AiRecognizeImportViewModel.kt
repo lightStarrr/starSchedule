@@ -7,18 +7,26 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.star.schedule.R
 import com.star.schedule.feature.ai.domain.AiChatClient
+import com.star.schedule.feature.ai.domain.AiChatMessage
 import com.star.schedule.feature.importing.ai.data.AiAttachmentInput
 import com.star.schedule.feature.importing.ai.data.AndroidAiAttachmentToolbox
 import com.star.schedule.feature.importing.ai.domain.AiImportAgentUseCase
 import com.star.schedule.feature.importing.ai.domain.AiImportRunResult
 import com.star.schedule.feature.importing.ai.domain.AiImportSystemPrompt
+import com.star.schedule.feature.importing.ai.domain.AiTrackedPreviewCourse
+import com.star.schedule.feature.importing.ai.domain.buildPreviewRevisionPromptWithManualEdits
+import com.star.schedule.feature.importing.ai.domain.normalizeEditedPreviewCourse
 import com.star.schedule.feature.importing.ai.domain.tool.AiAskUserRequest
 import com.star.schedule.feature.importing.ai.domain.tool.AiAttachmentToolbox
 import com.star.schedule.feature.importing.ai.domain.tool.AiImportToolActivity
 import com.star.schedule.feature.importing.ai.domain.tool.AiLessonTimeTemplateReader
 import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
+import com.star.schedule.feature.importing.ai.domain.tool.AiRecognizedTimetable
 import com.star.schedule.feature.importing.ai.domain.tool.AiUserQuestionPrompter
 import com.star.schedule.feature.importing.ai.presentation.components.FloatingAttachmentItem
+import com.star.schedule.feature.importing.sharecode.domain.ImportedCourse
+import com.star.schedule.feature.importing.sharecode.domain.ImportedTimetablePlan
+import com.star.schedule.feature.importing.sharecode.domain.ImportedTimetableWriter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -39,6 +47,12 @@ data class AiPendingQuestion(
     val request: AiAskUserRequest,
 )
 
+sealed interface AiRecognizeToastMessage {
+    data class Done(val rounds: Int) : AiRecognizeToastMessage
+    data class Failed(val message: String) : AiRecognizeToastMessage
+    data object SaveFailed : AiRecognizeToastMessage
+}
+
 sealed interface AiRecognizeRunUiState {
     val orbitCaption: AiOrbitCaption? get() = null
     val pendingQuestion: AiPendingQuestion? get() = null
@@ -46,11 +60,25 @@ sealed interface AiRecognizeRunUiState {
     val focusedCropBox: AiNormalizedCropBox? get() = null
 
     data object Idle : AiRecognizeRunUiState
+
     data class Running(
         override val orbitCaption: AiOrbitCaption? = null,
         override val pendingQuestion: AiPendingQuestion? = null,
         override val focusedAttachmentItemId: Long? = null,
         override val focusedCropBox: AiNormalizedCropBox? = null,
+        val isRevisingFromPreview: Boolean = false,
+    ) : AiRecognizeRunUiState
+
+    data class PreviewReady(
+        val sessionId: Long,
+        val timetable: AiRecognizedTimetable,
+        val rounds: Int,
+        val summarySpeech: String? = null,
+        val isApplying: Boolean = false,
+    ) : AiRecognizeRunUiState
+
+    data class Accepted(
+        val timetableId: Long,
     ) : AiRecognizeRunUiState
 
     data class Done(
@@ -74,7 +102,9 @@ data class AiRecognizeDraftUiState(
     val inputText: String = "",
     val attachments: List<FloatingAttachmentItem> = emptyList(),
     val nextAttachmentId: Long = 1L,
+    val revealedPreviewSessionId: Long = 0L,
     val terminalToastToken: Long = 0L,
+    val terminalToast: AiRecognizeToastMessage? = null,
 )
 
 data class RoundLimitPrompt(
@@ -88,6 +118,8 @@ class AiRecognizeImportViewModel(
     private val templateReader: AiLessonTimeTemplateReader,
     private val toolboxFactory: (List<AiAttachmentInput>) -> AiAttachmentToolbox,
     private val roundLimitPromptBuilder: (completedRounds: Int, extensionStep: Int) -> RoundLimitPrompt,
+    private val timetableWriter: ImportedTimetableWriter = ImportedTimetableWriter { 1L },
+    private val selectTimetable: suspend (Long) -> Unit = {},
     private val log: (isError: Boolean, message: String) -> Unit = { _, _ -> },
 ) : ViewModel() {
 
@@ -103,8 +135,18 @@ class AiRecognizeImportViewModel(
     private var pendingAnswerDeferred: CompletableDeferred<String>? = null
     private var runToken = 0L
     private var questionIdSeq = 0L
+    private var previewSessionSeq = 0L
     private var toastTokenSeq = 0L
     private var attachmentItemIdsByToolId: Map<String, Long> = emptyMap()
+    private var activeToolbox: AiAttachmentToolbox? = null
+    private var lastSubmittedTimetable: AiRecognizedTimetable? = null
+    private var lastAiBaselinePlan: ImportedTimetablePlan? = null
+    private var trackedPreviewCourses: MutableList<AiTrackedPreviewCourse> = mutableListOf()
+    private var lastSubmittedHistory: List<AiChatMessage> = emptyList()
+    private var lastSubmittedSummarySpeech: String? = null
+    private var lastSubmittedSessionId: Long = 0L
+    private var lastSubmittedRounds: Int = 0
+
     private val captionScheduler = AiOrbitCaptionScheduler(
         scope = viewModelScope,
         onEmit = ::onCaptionEmitted,
@@ -112,6 +154,16 @@ class AiRecognizeImportViewModel(
 
     fun markIntroPlayed() {
         _draftState.update { if (it.hasPlayedIntro) it else it.copy(hasPlayedIntro = true) }
+    }
+
+    fun markPreviewRevealed(sessionId: Long) {
+        _draftState.update {
+            if (it.revealedPreviewSessionId == sessionId) {
+                it
+            } else {
+                it.copy(revealedPreviewSessionId = sessionId)
+            }
+        }
     }
 
     fun updateInputText(text: String) {
@@ -136,7 +188,20 @@ class AiRecognizeImportViewModel(
 
     fun consumeTerminalToast(token: Long) {
         _draftState.update {
-            if (it.terminalToastToken == token) it.copy(terminalToastToken = 0L) else it
+            if (it.terminalToastToken == token) {
+                it.copy(terminalToastToken = 0L, terminalToast = null)
+            } else {
+                it
+            }
+        }
+    }
+
+    private fun emitToast(toast: AiRecognizeToastMessage) {
+        _draftState.update {
+            it.copy(
+                terminalToastToken = ++toastTokenSeq,
+                terminalToast = toast,
+            )
         }
     }
 
@@ -154,13 +219,22 @@ class AiRecognizeImportViewModel(
                 hasPlayedIntro = true,
                 inputText = userInput,
                 attachments = attachments,
+                revealedPreviewSessionId = 0L,
                 terminalToastToken = 0L,
+                terminalToast = null,
             )
         }
         activeJob?.cancel()
         captionScheduler.reset()
         pendingAnswerDeferred?.cancel()
         pendingAnswerDeferred = null
+        lastSubmittedTimetable = null
+        lastAiBaselinePlan = null
+        trackedPreviewCourses.clear()
+        lastSubmittedHistory = emptyList()
+        lastSubmittedSummarySpeech = null
+        lastSubmittedSessionId = 0L
+        lastSubmittedRounds = 0
 
         val mappedInputs = ArrayList<AiAttachmentInput>(attachments.size)
         val idMapping = HashMap<String, Long>(attachments.size)
@@ -180,19 +254,177 @@ class AiRecognizeImportViewModel(
         }
         attachmentItemIdsByToolId = idMapping
         val toolbox = toolboxFactory(mappedInputs)
+        activeToolbox = toolbox
 
-        _uiState.value = AiRecognizeRunUiState.Running()
+        _uiState.value = AiRecognizeRunUiState.Running(isRevisingFromPreview = false)
         log(false, "[START] 开始 AI 课表识别对话（已启用系统提示词与实时 ask_user 交互问答），附件数=${mappedInputs.size}")
 
+        launchAgentLoop(
+            sessionToken = sessionToken,
+            promptInput = userInput,
+            toolbox = toolbox,
+            existingHistory = null,
+            isRevisingFromPreview = false,
+        )
+    }
+
+    /**
+     * 在预览底部弹窗中直接手动修改某门课程信息并实时刷新预览课表；
+     * 改动会被记录，若用户随后继续让 AI 修改课表，会自动同步给 AI。
+     */
+    fun updatePreviewCourse(
+        courseIndex: Int,
+        updatedCourse: ImportedCourse,
+    ): Boolean {
+        val preview = _uiState.value as? AiRecognizeRunUiState.PreviewReady ?: return false
+        if (preview.isApplying) return false
+        val currentPlan = preview.timetable.plan
+        if (courseIndex !in currentPlan.courses.indices) return false
+
+        val normalized = normalizeEditedPreviewCourse(updatedCourse)
+        if (normalized.name.isEmpty() || normalized.periods.isEmpty() || normalized.weeks.isEmpty()) {
+            return false
+        }
+
+        ensureTrackedCoursesInitialized(currentPlan)
+        if (courseIndex !in trackedPreviewCourses.indices) return false
+        trackedPreviewCourses[courseIndex] = trackedPreviewCourses[courseIndex].copy(course = normalized)
+
+        val updatedPlan = currentPlan.copy(courses = trackedPreviewCourses.map { it.course })
+        val updatedTimetable = preview.timetable.copy(plan = updatedPlan)
+        lastSubmittedTimetable = updatedTimetable
+        _uiState.value = preview.copy(timetable = updatedTimetable)
+        log(false, "[MANUAL_EDIT] 用户手动修改了课程 #$courseIndex -> ${normalized.name}")
+        return true
+    }
+
+    /**
+     * 在预览底部弹窗中手动删除某门上课时段（至少保留 1 门课程以保证课表有效）。
+     */
+    fun deletePreviewCourse(courseIndex: Int): Boolean {
+        val preview = _uiState.value as? AiRecognizeRunUiState.PreviewReady ?: return false
+        if (preview.isApplying) return false
+        val currentPlan = preview.timetable.plan
+        if (currentPlan.courses.size <= 1 || courseIndex !in currentPlan.courses.indices) {
+            return false
+        }
+
+        ensureTrackedCoursesInitialized(currentPlan)
+        if (courseIndex !in trackedPreviewCourses.indices) return false
+        val removed = trackedPreviewCourses.removeAt(courseIndex)
+
+        val updatedPlan = currentPlan.copy(courses = trackedPreviewCourses.map { it.course })
+        val updatedTimetable = preview.timetable.copy(plan = updatedPlan)
+        lastSubmittedTimetable = updatedTimetable
+        _uiState.value = preview.copy(timetable = updatedTimetable)
+        log(false, "[MANUAL_DELETE] 用户手动删除了课程 #$courseIndex (${removed.course.name})")
+        return true
+    }
+
+    private fun ensureTrackedCoursesInitialized(plan: ImportedTimetablePlan) {
+        if (lastAiBaselinePlan == null) {
+            lastAiBaselinePlan = plan
+        }
+        if (trackedPreviewCourses.size != plan.courses.size) {
+            trackedPreviewCourses = plan.courses.mapIndexedTo(mutableListOf()) { idx, c ->
+                AiTrackedPreviewCourse(baselineIndex = idx, course = c)
+            }
+        }
+    }
+
+    /**
+     * 在课表预览页提交修改意见，携带上一轮完整对话与工具上下文继续调整课表；
+     * 若用户此前在预览页做过手动修改，会自动将手动改动明细与当前最新课表快照附带告知 AI。
+     */
+    fun submitPreviewRevision(feedback: String) {
+        val trimmed = feedback.trim()
+        if (trimmed.isEmpty()) return
+        val currentPreview = _uiState.value as? AiRecognizeRunUiState.PreviewReady
+        if (currentPreview?.isApplying == true) return
+        val toolbox = activeToolbox ?: toolboxFactory(emptyList()).also { activeToolbox = it }
+
+        val activePlan = (currentPreview?.timetable ?: lastSubmittedTimetable)?.plan
+        val promptForAi = if (activePlan != null) {
+            ensureTrackedCoursesInitialized(activePlan)
+            buildPreviewRevisionPromptWithManualEdits(
+                userFeedback = trimmed,
+                baselinePlan = lastAiBaselinePlan,
+                currentPlan = activePlan,
+                trackedCourses = trackedPreviewCourses,
+            )
+        } else {
+            trimmed
+        }
+
+        val sessionToken = ++runToken
+        activeJob?.cancel()
+        captionScheduler.reset()
+        pendingAnswerDeferred?.cancel()
+        pendingAnswerDeferred = null
+
+        _draftState.update {
+            it.copy(
+                inOrbitStage = true,
+                terminalToastToken = 0L,
+                terminalToast = null,
+            )
+        }
+        captionScheduler.showUserReply(trimmed)
+        _uiState.value = AiRecognizeRunUiState.Running(
+            orbitCaption = captionScheduler.current,
+            isRevisingFromPreview = true,
+        )
+        log(false, "[REVISION] 用户提交课表修改意见：$trimmed")
+
+        launchAgentLoop(
+            sessionToken = sessionToken,
+            promptInput = promptForAi,
+            toolbox = toolbox,
+            existingHistory = lastSubmittedHistory.takeIf { it.isNotEmpty() },
+            isRevisingFromPreview = true,
+        )
+    }
+
+    /**
+     * 确认接受当前识别出的课表：写入数据库、切换为当前课表并通知页面完成退出。
+     */
+    fun acceptRecognizedTimetable() {
+        val preview = _uiState.value as? AiRecognizeRunUiState.PreviewReady ?: return
+        if (preview.isApplying) return
+
+        _uiState.value = preview.copy(isApplying = true)
+        viewModelScope.launch {
+            runCatching {
+                val newTimetableId = timetableWriter.write(preview.timetable.plan)
+                selectTimetable(newTimetableId)
+                newTimetableId
+            }.onSuccess { timetableId ->
+                log(false, "[ACCEPTED] 课表已落库并切换为当前课表，timetableId=$timetableId")
+                _uiState.value = AiRecognizeRunUiState.Accepted(timetableId = timetableId)
+            }.onFailure { error ->
+                log(true, "[ACCEPT_ERROR] 保存识别课表失败: ${error.message}")
+                _uiState.value = preview.copy(isApplying = false)
+                emitToast(AiRecognizeToastMessage.SaveFailed)
+            }
+        }
+    }
+
+    private fun launchAgentLoop(
+        sessionToken: Long,
+        promptInput: String,
+        toolbox: AiAttachmentToolbox,
+        existingHistory: List<AiChatMessage>?,
+        isRevisingFromPreview: Boolean,
+    ) {
         activeJob = viewModelScope.launch {
             try {
                 when (
                     val result = agentUseCase.run(
-                        userInput = userInput,
+                        userInput = promptInput,
                         toolbox = toolbox,
                         templateReader = templateReader,
                         userQuestionPrompter = AiUserQuestionPrompter { request ->
-                            awaitUserQuestion(request)
+                            awaitUserQuestion(request, isRevisingFromPreview = isRevisingFromPreview)
                         },
                         onRoundLimitReached = { completedRounds, extensionStep ->
                             val prompt = roundLimitPromptBuilder(completedRounds, extensionStep)
@@ -202,6 +434,7 @@ class AiRecognizeImportViewModel(
                                     options = listOf(prompt.continueLabel, prompt.stopLabel),
                                     allowMultiple = false,
                                 ),
+                                isRevisingFromPreview = isRevisingFromPreview,
                             )
                             isRoundLimitContinueAnswer(
                                 answer = answer,
@@ -214,6 +447,7 @@ class AiRecognizeImportViewModel(
                         includeTemplateTool = true,
                         includeAskUserTool = true,
                         includeSubmitTool = true,
+                        existingHistory = existingHistory,
                         onAssistantSpeech = { speech ->
                             if (runToken != sessionToken) return@run
                             captionScheduler.showAssistantSpeech(speech)
@@ -225,45 +459,95 @@ class AiRecognizeImportViewModel(
                         log = log,
                     )
                 ) {
-                    is AiImportRunResult.Replied -> {
+                    is AiImportRunResult.Submitted -> {
                         val finalSpeech = AiImportAgentUseCase.sanitizeAssistantSpeech(result.reply)
-                        val finalCaption = captionScheduler.finishWithSpeech(finalSpeech)
-                        log(false, "[DONE] 对话结束，共 ${result.rounds} 轮")
-                        _draftState.update { it.copy(terminalToastToken = ++toastTokenSeq) }
-                        _uiState.value = AiRecognizeRunUiState.Done(
+                        captionScheduler.reset()
+                        val newSessionId = ++previewSessionSeq
+                        lastSubmittedTimetable = result.timetable
+                        lastAiBaselinePlan = result.timetable.plan
+                        trackedPreviewCourses = result.timetable.plan.courses.mapIndexedTo(mutableListOf()) { idx, c ->
+                            AiTrackedPreviewCourse(baselineIndex = idx, course = c)
+                        }
+                        lastSubmittedHistory = result.sessionHistory
+                        lastSubmittedSummarySpeech = finalSpeech
+                        lastSubmittedSessionId = newSessionId
+                        lastSubmittedRounds = result.rounds
+                        log(false, "[DONE] 已提交结构化课表进入极光凝结预览，共 ${result.rounds} 轮")
+                        _uiState.value = AiRecognizeRunUiState.PreviewReady(
+                            sessionId = newSessionId,
+                            timetable = result.timetable,
                             rounds = result.rounds,
-                            replyPreview = result.reply.trim(),
-                            orbitCaption = finalCaption,
+                            summarySpeech = finalSpeech,
                         )
                     }
 
-                    is AiImportRunResult.Submitted -> {
+                    is AiImportRunResult.Replied -> {
                         val finalSpeech = AiImportAgentUseCase.sanitizeAssistantSpeech(result.reply)
-                        val finalCaption = captionScheduler.finishWithSpeech(finalSpeech)
-                        log(false, "[DONE] 已提交结构化结果，共 ${result.rounds} 轮")
-                        _draftState.update { it.copy(terminalToastToken = ++toastTokenSeq) }
-                        _uiState.value = AiRecognizeRunUiState.Done(
-                            rounds = result.rounds,
-                            replyPreview = result.reply.trim(),
-                            orbitCaption = finalCaption,
-                        )
+                        val previousTimetable = lastSubmittedTimetable
+                        if (isRevisingFromPreview && previousTimetable != null) {
+                            captionScheduler.reset()
+                            lastSubmittedSummarySpeech = finalSpeech ?: lastSubmittedSummarySpeech
+                            _uiState.value = AiRecognizeRunUiState.PreviewReady(
+                                sessionId = lastSubmittedSessionId,
+                                timetable = previousTimetable,
+                                rounds = lastSubmittedRounds + result.rounds,
+                                summarySpeech = lastSubmittedSummarySpeech,
+                            )
+                        } else {
+                            val finalCaption = captionScheduler.finishWithSpeech(finalSpeech)
+                            log(false, "[DONE] 对话结束，共 ${result.rounds} 轮")
+                            emitToast(AiRecognizeToastMessage.Done(result.rounds))
+                            _uiState.value = AiRecognizeRunUiState.Done(
+                                rounds = result.rounds,
+                                replyPreview = result.reply.trim(),
+                                orbitCaption = finalCaption,
+                            )
+                        }
                     }
 
                     is AiImportRunResult.StoppedByUser -> {
+                        val previousTimetable = lastSubmittedTimetable
                         captionScheduler.reset()
-                        attachmentItemIdsByToolId = emptyMap()
-                        log(false, "[STOP] 已按用户选择停止识别（共 ${result.rounds} 轮）")
-                        _draftState.update { it.copy(inOrbitStage = false, terminalToastToken = 0L) }
-                        _uiState.value = AiRecognizeRunUiState.Idle
+                        if (isRevisingFromPreview && previousTimetable != null) {
+                            _uiState.value = AiRecognizeRunUiState.PreviewReady(
+                                sessionId = lastSubmittedSessionId,
+                                timetable = previousTimetable,
+                                rounds = lastSubmittedRounds,
+                                summarySpeech = lastSubmittedSummarySpeech,
+                            )
+                        } else {
+                            attachmentItemIdsByToolId = emptyMap()
+                            activeToolbox = null
+                            log(false, "[STOP] 已按用户选择停止识别（共 ${result.rounds} 轮）")
+                            _draftState.update {
+                                it.copy(
+                                    inOrbitStage = false,
+                                    terminalToastToken = 0L,
+                                    terminalToast = null,
+                                )
+                            }
+                            _uiState.value = AiRecognizeRunUiState.Idle
+                        }
                     }
 
                     is AiImportRunResult.Failed -> {
-                        captionScheduler.preemptForQuestion()
-                        _draftState.update { it.copy(terminalToastToken = ++toastTokenSeq) }
-                        _uiState.value = AiRecognizeRunUiState.Error(
-                            message = result.error.message,
-                            orbitCaption = captionScheduler.current,
-                        )
+                        val previousTimetable = lastSubmittedTimetable
+                        emitToast(AiRecognizeToastMessage.Failed(result.error.message))
+                        if (isRevisingFromPreview && previousTimetable != null) {
+                            captionScheduler.reset()
+                            _uiState.value = AiRecognizeRunUiState.PreviewReady(
+                                sessionId = lastSubmittedSessionId,
+                                timetable = previousTimetable,
+                                rounds = lastSubmittedRounds,
+                                summarySpeech = lastSubmittedSummarySpeech,
+                            )
+                        } else {
+                            captionScheduler.preemptForQuestion()
+                            _uiState.value = AiRecognizeRunUiState.Error(
+                                message = result.error.message,
+                                orbitCaption = captionScheduler.current,
+                            )
+                        }
                     }
                 }
             } catch (cancel: CancellationException) {
@@ -278,10 +562,12 @@ class AiRecognizeImportViewModel(
         if (trimmed.isEmpty()) return
         val deferred = pendingAnswerDeferred ?: return
         pendingAnswerDeferred = null
+        val revising = (_uiState.value as? AiRecognizeRunUiState.Running)?.isRevisingFromPreview == true
         _uiState.value = AiRecognizeRunUiState.Running(
             orbitCaption = captionScheduler.current,
             pendingQuestion = null,
             focusedAttachmentItemId = null,
+            isRevisingFromPreview = revising,
         )
         captionScheduler.showUserReply(trimmed)
         log(false, "[USER][ASK_REPLY] $trimmed")
@@ -289,6 +575,8 @@ class AiRecognizeImportViewModel(
     }
 
     fun cancelRecognition() {
+        val current = _uiState.value
+        if (current is AiRecognizeRunUiState.PreviewReady && current.isApplying) return
         runToken++
         captionScheduler.reset()
         pendingAnswerDeferred?.cancel()
@@ -296,11 +584,29 @@ class AiRecognizeImportViewModel(
         activeJob?.cancel()
         activeJob = null
         attachmentItemIdsByToolId = emptyMap()
-        _draftState.update { it.copy(inOrbitStage = false, terminalToastToken = 0L) }
+        activeToolbox = null
+        lastSubmittedTimetable = null
+        lastAiBaselinePlan = null
+        trackedPreviewCourses.clear()
+        lastSubmittedHistory = emptyList()
+        lastSubmittedSummarySpeech = null
+        lastSubmittedSessionId = 0L
+        lastSubmittedRounds = 0
+        _draftState.update {
+            it.copy(
+                inOrbitStage = false,
+                revealedPreviewSessionId = 0L,
+                terminalToastToken = 0L,
+                terminalToast = null,
+            )
+        }
         _uiState.value = AiRecognizeRunUiState.Idle
     }
 
-    private suspend fun awaitUserQuestion(request: AiAskUserRequest): String {
+    private suspend fun awaitUserQuestion(
+        request: AiAskUserRequest,
+        isRevisingFromPreview: Boolean,
+    ): String {
         captionScheduler.preemptForQuestion()
         val deferred = CompletableDeferred<String>()
         pendingAnswerDeferred?.cancel()
@@ -313,6 +619,7 @@ class AiRecognizeImportViewModel(
             orbitCaption = captionScheduler.current,
             pendingQuestion = pending,
             focusedAttachmentItemId = null,
+            isRevisingFromPreview = isRevisingFromPreview,
         )
         return try {
             deferred.await()
@@ -333,6 +640,7 @@ class AiRecognizeImportViewModel(
                 pendingQuestion = null,
                 focusedAttachmentItemId = focusedId,
                 focusedCropBox = if (focusedId != null) visualTool?.cropBox else null,
+                isRevisingFromPreview = current.isRevisingFromPreview,
             )
         }
     }
@@ -393,6 +701,8 @@ class AiRecognizeImportViewModelFactory(
     private val context: Context,
     private val chatClient: AiChatClient,
     private val templateReader: AiLessonTimeTemplateReader,
+    private val timetableWriter: ImportedTimetableWriter,
+    private val selectTimetable: suspend (Long) -> Unit,
 ) : ViewModelProvider.Factory {
 
     private val appContext = context.applicationContext
@@ -423,6 +733,8 @@ class AiRecognizeImportViewModelFactory(
                         stopLabel = appContext.getString(R.string.ai_recognize_round_limit_stop),
                     )
                 },
+                timetableWriter = timetableWriter,
+                selectTimetable = selectTimetable,
                 log = ::writeChunkedLog,
             ) as T
         }
