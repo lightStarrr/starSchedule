@@ -278,7 +278,6 @@ fun FloatingAttachmentOrbitOverlay(
     modifier: Modifier = Modifier,
     focusedItemId: Long? = null,
     focusedCropBox: AiNormalizedCropBox? = null,
-    isFocusedVisualInspect: Boolean = false,
     avoidBottomArea: Boolean = false,
     onRegisterItemOffsetProvider: ((itemId: Long, provider: (() -> Offset)?) -> Unit)? = null,
 ) {
@@ -520,7 +519,6 @@ fun FloatingAttachmentOrbitOverlay(
                     orbitMode = orbitMode,
                     isFocused = isFocused,
                     activeCropBox = if (isFocused) focusedCropBox else null,
-                    isFocusedVisualInspect = isFocused && isFocusedVisualInspect,
                     surroundPoseState = poseState,
                     onReportLiveOffset = { offset ->
                         liveCardOffsets[item.id] = offset
@@ -559,7 +557,6 @@ private fun FloatingAttachmentCard(
     orbitMode: FloatingOrbitMode,
     isFocused: Boolean,
     activeCropBox: AiNormalizedCropBox?,
-    isFocusedVisualInspect: Boolean,
     surroundPoseState: State<SurroundCardPose>,
     onReportLiveOffset: (Offset) -> Unit,
     avatarCenterProvider: () -> Offset,
@@ -1034,8 +1031,6 @@ private fun FloatingAttachmentCard(
                     badge = item.badge,
                     title = item.displayName,
                     elevated = cardElevated,
-                    visualInspectActive = isFocusedVisualInspect,
-                    cropBox = activeCropBox,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(width = DOCUMENT_CARD_WIDTH, height = DOCUMENT_CARD_HEIGHT),

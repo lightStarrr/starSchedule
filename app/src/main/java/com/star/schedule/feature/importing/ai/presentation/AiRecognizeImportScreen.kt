@@ -396,7 +396,6 @@ private fun AiRecognizeImportScreen(
     } else {
         null
     }
-    val isFocusedVisualInspect = focusedAttachmentItemId != null && runState.isFocusedVisualInspect
     val currentFocusedAttachmentItemId by rememberUpdatedState(focusedAttachmentItemId)
     val currentFocusedCropBox by rememberUpdatedState(focusedCropBox)
     val gazeCropScanSpanXPx = with(density) { GAZE_CROP_SCAN_SPAN_X.toPx() }
@@ -710,7 +709,6 @@ private fun AiRecognizeImportScreen(
                 },
                 focusedItemId = focusedAttachmentItemId,
                 focusedCropBox = focusedCropBox,
-                isFocusedVisualInspect = isFocusedVisualInspect,
                 avoidBottomArea = stage == AiRecognizeStage.Orbiting && activeQuestion != null,
                 onRegisterItemOffsetProvider = { itemId, provider ->
                     if (provider == null) {

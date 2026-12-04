@@ -42,7 +42,6 @@ sealed interface AiRecognizeRunUiState {
     val pendingQuestion: AiPendingQuestion? get() = null
     val focusedAttachmentItemId: Long? get() = null
     val focusedCropBox: AiNormalizedCropBox? get() = null
-    val isFocusedVisualInspect: Boolean get() = false
 
     data object Idle : AiRecognizeRunUiState
     data class Running(
@@ -50,7 +49,6 @@ sealed interface AiRecognizeRunUiState {
         override val pendingQuestion: AiPendingQuestion? = null,
         override val focusedAttachmentItemId: Long? = null,
         override val focusedCropBox: AiNormalizedCropBox? = null,
-        override val isFocusedVisualInspect: Boolean = false,
     ) : AiRecognizeRunUiState
 
     data class Done(
@@ -278,7 +276,6 @@ class AiRecognizeImportViewModel(
                 pendingQuestion = null,
                 focusedAttachmentItemId = focusedId,
                 focusedCropBox = if (focusedId != null) visualTool?.cropBox else null,
-                isFocusedVisualInspect = focusedId != null && visualTool != null,
             )
         }
     }
