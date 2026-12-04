@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
+import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
 
 private data class DocumentPalette(
     val accent: Color,
@@ -59,6 +60,7 @@ fun MiniDocumentSheet(
     elevated: Boolean,
     modifier: Modifier = Modifier,
     visualInspectActive: Boolean = false,
+    cropBox: AiNormalizedCropBox? = null,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
     val darkTheme = isSystemInDarkTheme()
@@ -71,6 +73,20 @@ fun MiniDocumentSheet(
             snap()
         },
         label = "mini_document_visual_inspect",
+    )
+    val targetAspect = if (cropBox != null && cropBox.height > 0.01f) {
+        (cropBox.width * 0.75f / cropBox.height).coerceIn(0.55f, 1.85f)
+    } else {
+        1.15f
+    }
+    val reticleAspectState = animateFloatAsState(
+        targetValue = targetAspect,
+        animationSpec = if (animationsEnabled) {
+            spring(dampingRatio = 0.78f, stiffness = 310f)
+        } else {
+            snap()
+        },
+        label = "mini_document_reticle_aspect",
     )
 
     val paperColor = if (darkTheme) {
@@ -148,12 +164,28 @@ fun MiniDocumentSheet(
                 )
                 val inspectReveal = inspectRevealState.value
                 if (inspectReveal > 0.01f) {
-                    val left = 5.dp.toPx()
-                    val top = (foldPx + 2.dp.toPx()).coerceAtMost(size.height * 0.34f)
-                    val right = size.width - 5.dp.toPx()
-                    val bottom = size.height * 0.62f
-                    val arm = 5.5.dp.toPx()
-                    val reticleStroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    val areaLeft = 8.dp.toPx()
+                    val areaRight = (size.width - 8.dp.toPx()).coerceAtLeast(areaLeft + 8f)
+                    val areaTop = (foldPx + 3.dp.toPx()).coerceAtMost(size.height * 0.30f)
+                    val areaBottom = (size.height * 0.60f).coerceAtLeast(areaTop + 8f)
+                    val maxW = areaRight - areaLeft
+                    val maxH = areaBottom - areaTop
+                    val aspect = reticleAspectState.value
+                    val boxW: Float
+                    val boxH: Float
+                    if (maxW / maxH > aspect) {
+                        boxH = maxH
+                        boxW = (maxH * aspect).coerceIn(maxW * 0.48f, maxW)
+                    } else {
+                        boxW = maxW
+                        boxH = (maxW / aspect).coerceIn(maxH * 0.48f, maxH)
+                    }
+                    val left = (areaLeft + areaRight - boxW) / 2f
+                    val right = left + boxW
+                    val top = (areaTop + areaBottom - boxH) / 2f
+                    val bottom = top + boxH
+                    val arm = 4.5.dp.toPx().coerceAtMost(minOf(boxW, boxH) * 0.32f)
+                    val reticleStroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
                     val reticleColor = palette.accent.copy(alpha = inspectReveal.coerceIn(0f, 1f))
                     val reticlePath = Path().apply {
                         moveTo(left, top + arm)

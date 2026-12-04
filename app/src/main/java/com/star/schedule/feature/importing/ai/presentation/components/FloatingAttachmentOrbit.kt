@@ -78,7 +78,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -92,7 +91,6 @@ import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
 import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentBadge
 import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentShortTitle
 import com.star.schedule.feature.importing.ai.domain.tool.AiNormalizedCropBox
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -901,6 +899,7 @@ private fun FloatingAttachmentCard(
                     title = item.displayName,
                     elevated = cardElevated,
                     visualInspectActive = isFocusedVisualInspect,
+                    cropBox = activeCropBox,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(width = DOCUMENT_CARD_WIDTH, height = DOCUMENT_CARD_HEIGHT),
@@ -999,10 +998,16 @@ private fun PhotoThumbnailSheet(
 
     val viewportTopLeft = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     val viewportSize = remember { Animatable(Offset(1f, 1f), Offset.VectorConverter) }
-    val zoomFactorAnim = remember { Animatable(1f) }
+    val reticleTopLeft = remember {
+        Animatable(Offset(0.19f, 0.19f), Offset.VectorConverter)
+    }
+    val reticleSize = remember {
+        Animatable(Offset(RETICLE_MAX_SPAN, RETICLE_MAX_SPAN), Offset.VectorConverter)
+    }
     val cropReveal = remember { Animatable(0f) }
     val reticlePulse = remember { Animatable(0f) }
     var hasSeededViewport by remember { mutableStateOf(false) }
+    var hasSeededReticle by remember { mutableStateOf(false) }
 
     val hasBitmap = thumbnail != null
     val currentBitmap by rememberUpdatedState(thumbnail)
@@ -1018,26 +1023,49 @@ private fun PhotoThumbnailSheet(
         val targetTopLeft = Offset(target.normX, target.normY)
         val targetSize = Offset(target.normWidth, target.normHeight)
         val targetReveal = if (cropBox != null) 1f else 0f
+        val targetReticle = if (cropBox != null) {
+            computePhotoReticleRect(
+                bitmapWidth = bmp.width,
+                bitmapHeight = bmp.height,
+                viewport = target,
+                cropBox = cropBox,
+            )
+        } else {
+            null
+        }
 
         if (!animationsEnabled || !hasSeededViewport) {
             hasSeededViewport = true
             viewportTopLeft.snapTo(targetTopLeft)
             viewportSize.snapTo(targetSize)
-            zoomFactorAnim.snapTo(target.zoomFactor)
+            if (targetReticle != null) {
+                hasSeededReticle = true
+                reticleTopLeft.snapTo(Offset(targetReticle.leftFraction, targetReticle.topFraction))
+                reticleSize.snapTo(Offset(targetReticle.widthFraction, targetReticle.heightFraction))
+            }
             cropReveal.snapTo(targetReveal)
             reticlePulse.snapTo(0f)
             return@LaunchedEffect
         }
 
         val panZoomSpec = spring<Offset>(dampingRatio = 0.80f, stiffness = 280f)
-        val floatZoomSpec = spring<Float>(dampingRatio = 0.80f, stiffness = 280f)
+        val reticleSpec = spring<Offset>(dampingRatio = 0.78f, stiffness = 310f)
         val revealSpec = spring<Float>(dampingRatio = 0.82f, stiffness = 340f)
         coroutineScope {
             launch { viewportTopLeft.animateTo(targetTopLeft, panZoomSpec) }
             launch { viewportSize.animateTo(targetSize, panZoomSpec) }
-            launch { zoomFactorAnim.animateTo(target.zoomFactor, floatZoomSpec) }
             launch { cropReveal.animateTo(targetReveal, revealSpec) }
-            if (cropBox != null) {
+            if (targetReticle != null) {
+                val nextReticleTopLeft = Offset(targetReticle.leftFraction, targetReticle.topFraction)
+                val nextReticleSize = Offset(targetReticle.widthFraction, targetReticle.heightFraction)
+                if (!hasSeededReticle) {
+                    hasSeededReticle = true
+                    reticleTopLeft.snapTo(nextReticleTopLeft)
+                    reticleSize.snapTo(nextReticleSize)
+                } else {
+                    launch { reticleTopLeft.animateTo(nextReticleTopLeft, reticleSpec) }
+                    launch { reticleSize.animateTo(nextReticleSize, reticleSpec) }
+                }
                 launch {
                     reticlePulse.snapTo(1f)
                     reticlePulse.animateTo(
@@ -1120,45 +1148,12 @@ private fun PhotoThumbnailSheet(
                 if (reveal > 0.01f) {
                     drawPhotoViewfinderReticle(
                         path = reticlePath,
+                        boxTopLeftFraction = reticleTopLeft.value,
+                        boxSizeFraction = reticleSize.value,
                         reveal = reveal,
                         pulse = reticlePulse.value.coerceIn(0f, 1f),
                         accentColor = reticleAccentColor,
                         haloColor = reticleHaloColor,
-                    )
-                }
-            }
-
-            val badgeVisibility = cropReveal.value.coerceIn(0f, 1f)
-            if (badgeVisibility > 0.02f) {
-                val zoomLabel = String.format(Locale.US, "%.1f×", zoomFactorAnim.value.coerceAtLeast(1f))
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(3.5.dp)
-                        .graphicsLayer {
-                            val s = 0.82f + 0.18f * badgeVisibility
-                            scaleX = s
-                            scaleY = s
-                            alpha = badgeVisibility
-                        }
-                        .background(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                            shape = CircleShape,
-                        )
-                        .border(
-                            width = 0.75.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                            shape = CircleShape,
-                        )
-                        .padding(horizontal = 3.5.dp, vertical = 1.dp),
-                ) {
-                    Text(
-                        text = zoomLabel,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontSize = 7.sp,
-                        lineHeight = 8.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
                     )
                 }
             }
@@ -1175,41 +1170,59 @@ private fun PhotoThumbnailSheet(
 
 private fun DrawScope.drawPhotoViewfinderReticle(
     path: Path,
+    boxTopLeftFraction: Offset,
+    boxSizeFraction: Offset,
     reveal: Float,
     pulse: Float,
     accentColor: Color,
     haloColor: Color,
 ) {
-    val baseInset = 4.5.dp.toPx()
-    val inset = (baseInset * (1f - 0.22f * pulse)).coerceAtLeast(2.dp.toPx())
-    val left = inset
-    val top = inset
-    val right = (size.width - inset).coerceAtLeast(left + 4f)
-    val bottom = (size.height - inset).coerceAtLeast(top + 4f)
-    val arm = 8.dp.toPx().coerceAtMost((right - left) * 0.32f)
+    val expandPx = 2.dp.toPx() * pulse
+    val rawLeft = boxTopLeftFraction.x * size.width - expandPx
+    val rawTop = boxTopLeftFraction.y * size.height - expandPx
+    val rawRight = (boxTopLeftFraction.x + boxSizeFraction.x) * size.width + expandPx
+    val rawBottom = (boxTopLeftFraction.y + boxSizeFraction.y) * size.height + expandPx
+
+    val minMargin = 6.dp.toPx()
+    val left = rawLeft.coerceIn(minMargin, (size.width - minMargin - 8f).coerceAtLeast(minMargin))
+    val top = rawTop.coerceIn(minMargin, (size.height - minMargin - 8f).coerceAtLeast(minMargin))
+    val right = rawRight.coerceIn(left + 8f, (size.width - minMargin).coerceAtLeast(left + 8f))
+    val bottom = rawBottom.coerceIn(top + 8f, (size.height - minMargin).coerceAtLeast(top + 8f))
+
+    val minSpan = minOf(right - left, bottom - top)
+    val arm = 6.5.dp.toPx().coerceAtMost(minSpan * 0.32f)
+    val cornerR = 2.5.dp.toPx().coerceAtMost(arm * 0.45f)
 
     path.rewind()
+    // 左上角
     path.moveTo(left, top + arm)
-    path.lineTo(left, top)
+    path.lineTo(left, top + cornerR)
+    path.quadraticTo(left, top, left + cornerR, top)
     path.lineTo(left + arm, top)
 
+    // 右上角
     path.moveTo(right - arm, top)
-    path.lineTo(right, top)
+    path.lineTo(right - cornerR, top)
+    path.quadraticTo(right, top, right, top + cornerR)
     path.lineTo(right, top + arm)
 
+    // 右下角
     path.moveTo(right, bottom - arm)
-    path.lineTo(right, bottom)
+    path.lineTo(right, bottom - cornerR)
+    path.quadraticTo(right, bottom, right - cornerR, bottom)
     path.lineTo(right - arm, bottom)
 
+    // 左下角
     path.moveTo(left + arm, bottom)
-    path.lineTo(left, bottom)
+    path.lineTo(left + cornerR, bottom)
+    path.quadraticTo(left, bottom, left, bottom - cornerR)
     path.lineTo(left, bottom - arm)
 
     drawPath(
         path = path,
         color = haloColor.copy(alpha = haloColor.alpha * reveal),
         style = Stroke(
-            width = 2.8.dp.toPx(),
+            width = 2.6.dp.toPx(),
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         ),
@@ -1222,6 +1235,69 @@ private fun DrawScope.drawPhotoViewfinderReticle(
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         ),
+    )
+}
+
+internal data class PhotoReticleRect(
+    val leftFraction: Float,
+    val topFraction: Float,
+    val widthFraction: Float,
+    val heightFraction: Float,
+)
+
+/**
+ * 根据原图像素尺寸与 [cropBox] 真实裁剪物理长宽比，在卡片内部安全区内计算取景角标框的位置与比例：
+ * 保证距卡片四周留有充足内边距，同时让横条、竖列或方块裁剪在角标形状上直观呈现。
+ */
+internal fun computePhotoReticleRect(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    viewport: PhotoViewportRect,
+    cropBox: AiNormalizedCropBox,
+): PhotoReticleRect {
+    if (bitmapWidth <= 0 || bitmapHeight <= 0) {
+        val margin = (1f - RETICLE_MAX_SPAN) / 2f
+        return PhotoReticleRect(margin, margin, RETICLE_MAX_SPAN, RETICLE_MAX_SPAN)
+    }
+    val cropPxW = (cropBox.width * bitmapWidth).coerceAtLeast(1f)
+    val cropPxH = (cropBox.height * bitmapHeight).coerceAtLeast(1f)
+    val realAspect = cropPxW / cropPxH
+
+    val widthFraction: Float
+    val heightFraction: Float
+    if (realAspect >= 1f) {
+        widthFraction = RETICLE_MAX_SPAN
+        heightFraction = (RETICLE_MAX_SPAN / realAspect).coerceIn(RETICLE_MIN_SPAN, RETICLE_MAX_SPAN)
+    } else {
+        heightFraction = RETICLE_MAX_SPAN
+        widthFraction = (RETICLE_MAX_SPAN * realAspect).coerceIn(RETICLE_MIN_SPAN, RETICLE_MAX_SPAN)
+    }
+
+    val cropCenterX = (cropBox.x + cropBox.width / 2f).coerceIn(0f, 1f)
+    val cropCenterY = (cropBox.y + cropBox.height / 2f).coerceIn(0f, 1f)
+    val viewCenterX = viewport.normX + viewport.normWidth / 2f
+    val viewCenterY = viewport.normY + viewport.normHeight / 2f
+    val shiftX = if (viewport.normWidth > 0.01f) {
+        ((cropCenterX - viewCenterX) / viewport.normWidth) * RETICLE_EDGE_SHIFT_WEIGHT
+    } else {
+        0f
+    }
+    val shiftY = if (viewport.normHeight > 0.01f) {
+        ((cropCenterY - viewCenterY) / viewport.normHeight) * RETICLE_EDGE_SHIFT_WEIGHT
+    } else {
+        0f
+    }
+
+    val maxLeft = (1f - RETICLE_MIN_EDGE_MARGIN - widthFraction).coerceAtLeast(RETICLE_MIN_EDGE_MARGIN)
+    val maxTop = (1f - RETICLE_MIN_EDGE_MARGIN - heightFraction).coerceAtLeast(RETICLE_MIN_EDGE_MARGIN)
+    val left = (0.5f - widthFraction / 2f + shiftX).coerceIn(RETICLE_MIN_EDGE_MARGIN, maxLeft)
+    val top = (0.5f - heightFraction / 2f + shiftY).coerceIn(RETICLE_MIN_EDGE_MARGIN, maxTop)
+
+    return PhotoReticleRect(
+        leftFraction = left,
+        topFraction = top,
+        widthFraction = widthFraction,
+        heightFraction = heightFraction,
     )
 }
 
@@ -1771,6 +1847,10 @@ private const val FOCUSED_CARD_Z_INDEX = 1000f
 private const val CROP_BREATHING_PADDING = 1.08f
 private const val MIN_ACTIVE_CROP_ZOOM = 1.65f
 private const val MAX_ACTIVE_CROP_ZOOM = 3.20f
+private const val RETICLE_MAX_SPAN = 0.62f
+private const val RETICLE_MIN_SPAN = 0.28f
+private const val RETICLE_MIN_EDGE_MARGIN = 0.16f
+private const val RETICLE_EDGE_SHIFT_WEIGHT = 0.55f
 private const val REMOVE_ANIM_MS = 160
 private const val TILT_JITTER_DEG = 4.5f
 private const val MAX_TILT_DEG = 24f

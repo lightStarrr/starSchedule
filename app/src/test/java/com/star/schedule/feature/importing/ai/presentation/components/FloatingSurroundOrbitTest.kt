@@ -360,4 +360,36 @@ class FloatingSurroundOrbitTest {
         assertTrue(leftTop.x < 0f && leftTop.y < base.y)
         assertTrue(rightBottom.x > 0f && rightBottom.y > base.y)
     }
+
+    @Test
+    fun `photo reticle rect stays inset from borders and reflects wide versus tall crop proportions`() {
+        val wideCrop = AiNormalizedCropBox(x = 0f, y = 0.24f, width = 1f, height = 0.22f)
+        val wideViewport = computePhotoViewportRect(1080, 2400, 1f, wideCrop)
+        val wideReticle = computePhotoReticleRect(1080, 2400, wideViewport, wideCrop)
+
+        assertTrue(wideReticle.widthFraction > wideReticle.heightFraction)
+        assertTrue(wideReticle.leftFraction >= 0.16f - 0.001f)
+        assertTrue(wideReticle.topFraction >= 0.16f - 0.001f)
+        assertTrue(wideReticle.leftFraction + wideReticle.widthFraction <= 0.84f + 0.001f)
+        assertTrue(wideReticle.topFraction + wideReticle.heightFraction <= 0.84f + 0.001f)
+
+        val tallCrop = AiNormalizedCropBox(x = 0.10f, y = 0.15f, width = 0.20f, height = 0.65f)
+        val tallViewport = computePhotoViewportRect(1080, 2400, 1f, tallCrop)
+        val tallReticle = computePhotoReticleRect(1080, 2400, tallViewport, tallCrop)
+
+        assertTrue(tallReticle.heightFraction > tallReticle.widthFraction)
+        assertTrue(tallReticle.leftFraction >= 0.16f - 0.001f)
+        assertTrue(tallReticle.topFraction >= 0.16f - 0.001f)
+        assertTrue(tallReticle.leftFraction + tallReticle.widthFraction <= 0.84f + 0.001f)
+        assertTrue(tallReticle.topFraction + tallReticle.heightFraction <= 0.84f + 0.001f)
+
+        // 顶部贴边裁剪时取景框适度上偏，但仍保留至少 16% 安全内边距不贴外边框
+        val topEdgeCrop = AiNormalizedCropBox(x = 0.20f, y = 0.01f, width = 0.60f, height = 0.14f)
+        val topEdgeViewport = computePhotoViewportRect(1080, 2400, 1f, topEdgeCrop)
+        val topEdgeReticle = computePhotoReticleRect(1080, 2400, topEdgeViewport, topEdgeCrop)
+        assertTrue(topEdgeReticle.topFraction >= 0.16f - 0.001f)
+        assertTrue(
+            topEdgeReticle.topFraction + topEdgeReticle.heightFraction / 2f < 0.50f,
+        )
+    }
 }
