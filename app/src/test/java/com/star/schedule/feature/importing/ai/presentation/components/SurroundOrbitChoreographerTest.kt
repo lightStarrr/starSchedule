@@ -221,4 +221,62 @@ class SurroundOrbitChoreographerTest {
         assertTrue("Unrelated right wing should remain calm, drifted ${maxRightWingDrift / density}dp", maxRightWingDrift < 16f * density)
         assertTrue(choreographer.isSettled())
     }
+
+    @Test
+    fun `avatar gaze vector follows focused card from initial orbit around side to front instead of freezing at start`() {
+        val choreographer = SurroundOrbitChoreographer()
+        val specs = buildSpecs(3)
+        choreographer.syncTargets(
+            specs = specs,
+            stage = stage,
+            focusedId = null,
+            avoidBottomArea = false,
+            instant = true,
+        )
+        val topCardId = specs.minBy { choreographer.getPose(it.id)!!.offsetY }.id
+        choreographer.syncTargets(
+            specs = specs,
+            stage = stage,
+            focusedId = topCardId,
+            avoidBottomArea = false,
+            instant = false,
+        )
+
+        val refDist = 96f * density
+        val initialPose = choreographer.getPose(topCardId)!!
+        val initialGaze = computeAvatarGazeEyeOffset(
+            deltaX = initialPose.offsetX,
+            deltaY = initialPose.offsetY,
+            referenceDistancePx = refDist,
+            maxShiftX = 22f,
+            maxShiftY = 14f,
+        )
+        assertTrue("Initially looking upward at top card, got $initialGaze", initialGaze.y < -8f)
+
+        var maxLateralEyeShift = 0f
+        repeat(180) {
+            choreographer.step(1f / 60f, stage)
+            val p = choreographer.getPose(topCardId)!!
+            val gaze = computeAvatarGazeEyeOffset(
+                deltaX = p.offsetX,
+                deltaY = p.offsetY,
+                referenceDistancePx = refDist,
+                maxShiftX = 22f,
+                maxShiftY = 14f,
+            )
+            maxLateralEyeShift = maxOf(maxLateralEyeShift, abs(gaze.x))
+        }
+
+        val finalPose = choreographer.getPose(topCardId)!!
+        val finalGaze = computeAvatarGazeEyeOffset(
+            deltaX = finalPose.offsetX,
+            deltaY = finalPose.offsetY,
+            referenceDistancePx = refDist,
+            maxShiftX = 22f,
+            maxShiftY = 14f,
+        )
+        assertTrue("Eyes should sweep sideways while card detours around cheek, maxX=$maxLateralEyeShift", maxLateralEyeShift > 15f)
+        assertEquals(0f, finalGaze.x, 0.5f)
+        assertEquals(14f, finalGaze.y, 0.5f)
+    }
 }

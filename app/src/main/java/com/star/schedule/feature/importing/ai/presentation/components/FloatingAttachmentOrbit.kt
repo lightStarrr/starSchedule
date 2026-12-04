@@ -449,7 +449,6 @@ fun FloatingAttachmentOrbitOverlay(
     ) {
         if (orbitMode != FloatingOrbitMode.Surround) {
             choreographer.clear()
-            surroundPoseStates.clear()
             return@LaunchedEffect
         }
         val specs = items.map { item ->
@@ -523,7 +522,15 @@ fun FloatingAttachmentOrbitOverlay(
                     activeCropBox = if (isFocused) focusedCropBox else null,
                     isFocusedVisualInspect = isFocused && isFocusedVisualInspect,
                     surroundPoseState = poseState,
-                    onReportLiveOffset = { offset -> liveCardOffsets[item.id] = offset },
+                    onReportLiveOffset = { offset ->
+                        liveCardOffsets[item.id] = offset
+                        if (orbitMode != FloatingOrbitMode.Surround) {
+                            surroundPoseStates[item.id]?.value = SurroundCardPose(
+                                offsetX = offset.x,
+                                offsetY = offset.y,
+                            )
+                        }
+                    },
                     avatarCenterProvider = avatarCenterProvider,
                     targetAvatarCenter = targetAvatarCenter,
                     containerSize = containerSize,
@@ -601,6 +608,7 @@ private fun FloatingAttachmentCard(
     }
 
     val currentOrbitMode by rememberUpdatedState(orbitMode)
+    val currentSurroundPoseState by rememberUpdatedState(surroundPoseState)
     val currentTargetAvatarCenter by rememberUpdatedState(targetAvatarCenter)
     val currentContainerSize by rememberUpdatedState(containerSize)
     val currentTopSafeInsetPx by rememberUpdatedState(topSafeInsetPx)
@@ -649,7 +657,7 @@ private fun FloatingAttachmentCard(
     DisposableEffect(item.id) {
         currentRegisterOffsetProvider {
             if (currentOrbitMode == FloatingOrbitMode.Surround) {
-                val pose = surroundPoseState.value
+                val pose = currentSurroundPoseState.value
                 Offset(pose.offsetX, pose.offsetY)
             } else {
                 position.value
@@ -734,7 +742,7 @@ private fun FloatingAttachmentCard(
                 enterProgress.snapTo(1f)
                 if (modeChanged) {
                     // 从环绕态退回输入态时，从当前环绕实况坐标无缝起跳回位
-                    val lastPose = surroundPoseState.value
+                    val lastPose = currentSurroundPoseState.value
                     position.snapTo(Offset(lastPose.offsetX, lastPose.offsetY))
                 }
                 position.animateTo(
