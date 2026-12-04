@@ -1,15 +1,19 @@
 package com.star.schedule.feature.importing.ai.presentation.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -20,24 +24,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,17 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.star.schedule.R
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.importing.ai.presentation.AiPendingQuestion
 import kotlinx.coroutines.delay
@@ -181,6 +171,7 @@ fun OrbitingQuestionControls(
                                 selected = selected,
                                 enabled = isInteractive,
                                 darkTheme = darkTheme,
+                                animationsEnabled = animationsEnabled,
                                 onClick = {
                                     selectedOptions = if (request.allowMultiple) {
                                         if (selected) selectedOptions - option else selectedOptions + option
@@ -195,7 +186,7 @@ fun OrbitingQuestionControls(
             }
 
             val orderedSelected = request.options.filter { it in selectedOptions }
-            val canSubmit = isInteractive && composeAskUserAnswer(orderedSelected, customInput) != null
+            val hasAnswer = composeAskUserAnswer(orderedSelected, customInput) != null
 
             StaggeredFloatInItem(
                 itemKey = activeQuestion.id to "action",
@@ -204,184 +195,26 @@ fun OrbitingQuestionControls(
                 initialScale = 0.94f,
                 animationsEnabled = animationsEnabled,
             ) {
-                if (!inputExpanded) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val toggleLabel = if (selectedOptions.isEmpty()) {
-                            stringResource(R.string.ai_recognize_question_custom_input)
-                        } else {
-                            stringResource(R.string.ai_recognize_question_add_note)
+                MorphingQuestionActionBar(
+                    questionId = activeQuestion.id,
+                    hasOptions = request.options.isNotEmpty(),
+                    hasSelectedOptions = selectedOptions.isNotEmpty(),
+                    hasAnswer = hasAnswer,
+                    isInteractive = isInteractive,
+                    inputExpanded = inputExpanded,
+                    onExpandChange = { expanded ->
+                        if (!expanded) {
+                            focusManager.clearFocus()
                         }
-                        Surface(
-                            onClick = { if (isInteractive) inputExpanded = true },
-                            enabled = isInteractive,
-                            shape = CircleShape,
-                            color = capsuleContainerColor(darkTheme = darkTheme),
-                            border = BorderStroke(1.dp, capsuleBorderColor(darkTheme = darkTheme)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = toggleLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = canSubmit,
-                            enter = if (animationsEnabled) {
-                                fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                                    scaleIn(
-                                        initialScale = 0.88f,
-                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                    )
-                            } else {
-                                fadeIn()
-                            },
-                            exit = if (animationsEnabled) {
-                                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                                    scaleOut(
-                                        targetScale = 0.88f,
-                                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                    )
-                            } else {
-                                fadeOut()
-                            },
-                        ) {
-                            Surface(
-                                onClick = submitComposed,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.ai_recognize_question_send),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = capsuleContainerColor(darkTheme = darkTheme),
-                        border = BorderStroke(1.dp, capsuleBorderColor(darkTheme = darkTheme)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (request.options.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        focusManager.clearFocus()
-                                        inputExpanded = false
-                                    },
-                                    enabled = isInteractive,
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.ai_recognize_question_collapse_input),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            } else {
-                                Spacer(Modifier.width(10.dp))
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 34.dp, max = 92.dp)
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                BasicTextField(
-                                    value = customInput,
-                                    onValueChange = { customInput = it },
-                                    enabled = isInteractive,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    ),
-                                    maxLines = 3,
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(onSend = { submitComposed() }),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(focusRequester),
-                                    decorationBox = { innerTextField ->
-                                        if (customInput.isEmpty()) {
-                                            Text(
-                                                text = stringResource(R.string.ai_recognize_question_input_placeholder),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                            )
-                                        }
-                                        innerTextField()
-                                    },
-                                )
-                            }
-
-                            Spacer(Modifier.width(6.dp))
-
-                            Surface(
-                                onClick = submitComposed,
-                                enabled = canSubmit,
-                                shape = CircleShape,
-                                color = if (canSubmit) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-                                },
-                                modifier = Modifier.size(34.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = stringResource(R.string.ai_recognize_question_send),
-                                        tint = if (canSubmit) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-                                        },
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                        inputExpanded = expanded
+                    },
+                    customInput = customInput,
+                    onCustomInputChange = { customInput = it },
+                    onSubmit = submitComposed,
+                    focusRequester = focusRequester,
+                    darkTheme = darkTheme,
+                    animationsEnabled = animationsEnabled,
+                )
             }
         }
     }
@@ -435,6 +268,7 @@ private fun OptionCapsule(
     selected: Boolean,
     enabled: Boolean,
     darkTheme: Boolean,
+    animationsEnabled: Boolean,
     onClick: () -> Unit,
 ) {
     val containerColor by animateColorAsState(
@@ -474,16 +308,42 @@ private fun OptionCapsule(
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(15.dp),
-                )
+            AnimatedVisibility(
+                visible = selected,
+                enter = if (animationsEnabled) {
+                    expandHorizontally(
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        expandFrom = Alignment.Start,
+                    ) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(
+                        initialScale = 0.72f,
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    )
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    shrinkHorizontally(
+                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        shrinkTowards = Alignment.Start,
+                    ) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(
+                        targetScale = 0.72f,
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    )
+                } else {
+                    ExitTransition.None
+                },
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
             }
             Text(
                 text = label,
@@ -497,14 +357,14 @@ private fun OptionCapsule(
 }
 
 @Composable
-private fun capsuleContainerColor(darkTheme: Boolean) = if (darkTheme) {
+internal fun capsuleContainerColor(darkTheme: Boolean) = if (darkTheme) {
     MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
 } else {
     MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.82f)
 }
 
 @Composable
-private fun capsuleBorderColor(darkTheme: Boolean) = MaterialTheme.colorScheme.outlineVariant.copy(
+internal fun capsuleBorderColor(darkTheme: Boolean) = MaterialTheme.colorScheme.outlineVariant.copy(
     alpha = if (darkTheme) 0.46f else 0.56f,
 )
 
@@ -527,7 +387,7 @@ internal fun composeAskUserAnswer(
     }
 }
 
-private val QUESTION_CONTROLS_MAX_WIDTH = 420.dp
+internal val QUESTION_CONTROLS_MAX_WIDTH = 420.dp
 private val EXIT_OFFSET_Y = 10.dp
 private const val EXIT_END_SCALE = 0.96f
 private const val EXIT_DURATION_MS = 180
