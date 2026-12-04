@@ -33,7 +33,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,9 +88,9 @@ private fun DataSourcesScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navigationBarInset = navigationBarBottomInset()
-    var intervalMenuExpanded by remember { mutableStateOf(false) }
-    var showCustomIntervalDialog by remember { mutableStateOf(false) }
-    var deleteConfirmId by remember { mutableStateOf<String?>(null) }
+    var intervalMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var showCustomIntervalDialog by rememberSaveable { mutableStateOf(false) }
+    var deleteConfirmId by rememberSaveable { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -417,7 +417,7 @@ private fun CustomIntervalDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
-    var days by remember { mutableStateOf("") }
+    var days by rememberSaveable { mutableStateOf("") }
     val validDays = days.toIntOrNull()?.takeIf { it in 1..365 }
 
     AlertDialog(

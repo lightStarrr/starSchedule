@@ -83,6 +83,8 @@ class SoftwareUpdateActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        viewModel.setPageActive(false)
+        if (!isChangingConfigurations) {
+            viewModel.setPageActive(false)
+        }
     }
 }

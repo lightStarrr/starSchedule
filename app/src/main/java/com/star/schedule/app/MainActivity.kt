@@ -38,8 +38,10 @@ class MainActivity : ComponentActivity() {
         }
 
         DatabaseProvider.init(this)
-        lifecycleScope.launch(Dispatchers.IO) {
-            UnifiedNotificationManager(applicationContext).initializeOnAppStart()
+        if (savedInstanceState == null) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                UnifiedNotificationManager(applicationContext).initializeOnAppStart()
+            }
         }
         installEdgeToEdge()
         val scheduleRepository = RoomScheduleRepository(DatabaseProvider.db)

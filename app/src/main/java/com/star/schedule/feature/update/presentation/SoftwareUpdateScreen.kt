@@ -42,6 +42,7 @@ import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -368,9 +369,17 @@ private fun UpdateHeroCard(
 ) {
     val colors = heroCardColors()
     val spin = rememberHeroSpin(spinning)
-    // 贴边的三个大图形只抽旋转对称的形状，小图形不受限。
-    val cornerShapes = remember { HERO_CORNER_SHAPE_POOL.shuffled() }
-    val innerShape = remember { HERO_SHAPE_POOL.random() }
+    // 贴边的三个大图形只抽旋转对称的形状，小图形不受限；保存索引避免横竖屏旋转时图形跳变。
+    val cornerIndices = rememberSaveable {
+        HERO_CORNER_SHAPE_POOL.indices.shuffled().take(3).toIntArray()
+    }
+    val innerIndex = rememberSaveable { HERO_SHAPE_POOL.indices.random() }
+    val cornerShapes = remember(cornerIndices) {
+        cornerIndices.map { HERO_CORNER_SHAPE_POOL[it % HERO_CORNER_SHAPE_POOL.size] }
+    }
+    val innerShape = remember(innerIndex) {
+        HERO_SHAPE_POOL[innerIndex % HERO_SHAPE_POOL.size]
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -467,9 +476,9 @@ private fun UpdateHeroCard(
 @Composable
 private fun rememberHeroSpin(active: Boolean): MutableFloatState {
     val animationsEnabled = rememberAnimationsEnabled()
-    val angle = remember { mutableFloatStateOf(0f) }
-    val speed = remember { Animatable(0f) }
     val running = active && animationsEnabled
+    val angle = rememberSaveable { mutableFloatStateOf(0f) }
+    val speed = remember { Animatable(if (running) 1f else 0f) }
     LaunchedEffect(running) {
         if (!animationsEnabled) {
             speed.snapTo(0f)

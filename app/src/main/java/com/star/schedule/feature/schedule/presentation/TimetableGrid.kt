@@ -24,8 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +88,12 @@ fun TimetableGrid(
         stringResource(R.string.weekday_short_sunday),
     )
     val verticalScrollState = rememberScrollState()
+    val animationsEnabled = rememberAnimationsEnabled()
+    var lastAnimatedWeek by rememberSaveable { mutableIntStateOf(-1) }
+    val playCellEnterAnimation = animationsEnabled && lastAnimatedWeek != currentWeek
+    LaunchedEffect(currentWeek) {
+        lastAnimatedWeek = currentWeek
+    }
     val sortedLessonTimes = remember(lessonTimes) { lessonTimes.sortedBy { it.period } }
     val courseBlocksByWeek = remember(courses) { buildCourseBlocksByWeek(courses) }
     val courseBlocks = courseBlocksByWeek[currentWeek].orEmpty()
@@ -189,6 +199,7 @@ fun TimetableGrid(
                         lessonTimes = sortedLessonTimes,
                         courseBlocks = courseBlocksByDay[day].orEmpty(),
                         currentWeek = currentWeek,
+                        playEnterAnimation = playCellEnterAnimation,
                         rowHeight = effectiveRowHeight,
                         fontScale = fontScale,
                         modifier = Modifier.weight(1f),
@@ -207,6 +218,7 @@ private fun CourseDayColumn(
     lessonTimes: List<LessonTimeEntity>,
     courseBlocks: List<CourseBlock>,
     currentWeek: Int,
+    playEnterAnimation: Boolean,
     rowHeight: Dp,
     fontScale: Float,
     modifier: Modifier = Modifier,
@@ -227,6 +239,7 @@ private fun CourseDayColumn(
                 key(currentWeek, block.course.id, block.startPeriod, block.endPeriod) {
                     GridCourseCell(
                         course = block.course,
+                        playEnterAnimation = playEnterAnimation,
                         animationDelayMillis = (index * 35L).coerceAtMost(210L),
                         cellHeight = blockHeight,
                         fontScale = fontScale,
@@ -322,6 +335,7 @@ private fun GridTimeCell(
 @Composable
 private fun GridCourseCell(
     course: ScheduledCourse?,
+    playEnterAnimation: Boolean,
     animationDelayMillis: Long,
     cellHeight: Dp,
     fontScale: Float,
@@ -329,11 +343,12 @@ private fun GridCourseCell(
 ) {
     val density = LocalDensity.current
     val animationsEnabled = rememberAnimationsEnabled()
-    val alpha = remember { Animatable(if (animationsEnabled) 0f else 1f) }
-    val offsetY = remember { Animatable(if (animationsEnabled) 20f else 0f) }
+    val shouldAnimate = playEnterAnimation && animationsEnabled
+    val alpha = remember { Animatable(if (shouldAnimate) 0f else 1f) }
+    val offsetY = remember { Animatable(if (shouldAnimate) 20f else 0f) }
 
     LaunchedEffect(animationsEnabled) {
-        if (!animationsEnabled) {
+        if (!animationsEnabled || alpha.value >= 1f) {
             alpha.snapTo(1f)
             offsetY.snapTo(0f)
             return@LaunchedEffect

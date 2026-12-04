@@ -12,8 +12,11 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.crash.presentation.CrashScreen
+import com.star.schedule.platform.crash.CrashReport
 import com.star.schedule.platform.crash.CrashStore
 import com.star.schedule.platform.systembar.installEdgeToEdge
 
@@ -25,7 +28,11 @@ class CrashActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         installEdgeToEdge()
 
-        val report = CrashStore.loadLatest(this)
+        val viewModel = ViewModelProvider(
+            this,
+            CrashReportViewModelFactory(applicationContext),
+        )[CrashReportViewModel::class.java]
+        val report = viewModel.report
 
         setContent {
             StarScheduleTheme(dynamicColor = true) {
@@ -57,5 +64,21 @@ class CrashActivity : ComponentActivity() {
     private fun finishAndKillProcess() {
         finish()
         Process.killProcess(Process.myPid())
+    }
+}
+
+private class CrashReportViewModel(
+    val report: CrashReport?,
+) : ViewModel()
+
+private class CrashReportViewModelFactory(
+    private val appContext: Context,
+) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(CrashReportViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return CrashReportViewModel(CrashStore.loadLatest(appContext)) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }
 }

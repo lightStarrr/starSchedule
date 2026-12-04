@@ -115,11 +115,11 @@ internal fun UpdateMetaballActions(
     val drawnRight = rightCircle ?: lastRight.action
 
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
-    val fillFraction = remember { Animatable(1f) }
     val fillTarget = when (pill) {
         is UpdatePillContent.Label -> 1f
         is UpdatePillContent.Progress -> pill.progress
     }
+    val fillFraction = remember { Animatable(fillTarget) }
     val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(fillTarget) {
         fillFraction.animateTo(fillTarget, spatialSpec)

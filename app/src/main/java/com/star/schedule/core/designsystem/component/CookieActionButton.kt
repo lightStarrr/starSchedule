@@ -95,15 +95,21 @@ fun CookieActionButton(
     var toShape by remember { mutableIntStateOf(COOKIE_SHAPE) }
     var steps by remember { mutableIntStateOf(0) }
     var settleMorph by remember { mutableStateOf<Morph?>(null) }
-    var becomingCookie by remember { mutableStateOf(false) }
-    val check = remember { Animatable(0f) }
+    var becomingCookie by remember { mutableStateOf(!loading && success) }
+    val check = remember { Animatable(if (!loading && success) 1f else 0f) }
 
     val settleNow by rememberUpdatedState(settling)
     val successNow by rememberUpdatedState(success)
     val notifySettled by rememberUpdatedState(onSettled)
 
     LaunchedEffect(loading) {
-        if (!loading) return@LaunchedEffect
+        if (!loading) {
+            if (successNow) {
+                becomingCookie = true
+                check.snapTo(1f)
+            }
+            return@LaunchedEffect
+        }
         fromShape = COOKIE_SHAPE
         toShape = COOKIE_SHAPE
         steps = 0

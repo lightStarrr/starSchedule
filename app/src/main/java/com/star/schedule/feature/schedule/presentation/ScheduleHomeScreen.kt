@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -233,7 +234,14 @@ private fun ScheduleHomeHeader(
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var expandedOverflowCount by remember { mutableIntStateOf(0) }
+    var expandedOverflowCount by rememberSaveable { mutableIntStateOf(0) }
+    var chosenOverflowCount by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(chosenOverflowCount) {
+        if (chosenOverflowCount >= 0 && expandedOverflowCount > 0 && expandedOverflowCount != chosenOverflowCount) {
+            expandedOverflowCount = chosenOverflowCount
+        }
+    }
 
     SubcomposeLayout(modifier = modifier) { constraints ->
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
@@ -272,6 +280,7 @@ private fun ScheduleHomeHeader(
         }
 
         if (selectedActionIndex >= 0) {
+            chosenOverflowCount = variants[selectedActionIndex].overflowCount
             val actions = actionPlaceables[selectedActionIndex]
             val layoutHeight = maxOf(headerInfo.height, actions.height)
             layout(availableWidth, layoutHeight) {
@@ -283,6 +292,7 @@ private fun ScheduleHomeHeader(
                 variants[index].labelMode == HeaderActionLabelMode.NONE &&
                     actionPlaceables[index].width <= availableWidth
             } ?: variants.lastIndex
+            chosenOverflowCount = variants[compactActionIndex].overflowCount
             val compactActions = actionPlaceables[compactActionIndex]
             val layoutWidth = maxOf(constraints.minWidth, headerInfo.width, compactActions.width)
             val layoutHeight = headerInfo.height + horizontalSpacing + compactActions.height
