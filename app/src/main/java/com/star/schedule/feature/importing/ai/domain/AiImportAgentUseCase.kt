@@ -34,6 +34,7 @@ sealed interface AiImportRunResult {
         val timetable: AiRecognizedTimetable,
         val reply: String,
         val rounds: Int,
+        val sessionHistory: List<AiChatMessage> = emptyList(),
     ) : AiImportRunResult
 
     data class StoppedByUser(
@@ -67,60 +68,72 @@ class AiImportAgentUseCase(
         roundLimitExtensionStep: Int = DEFAULT_ROUND_EXTENSION_STEP,
         onRoundLimitReached: (suspend (completedRounds: Int, extensionStep: Int) -> Boolean)? = null,
         maxImagesPerRequest: Int = AiChatRequestValidator.DEFAULT_MAX_IMAGES,
+        existingHistory: List<AiChatMessage>? = null,
         onAssistantSpeech: (String) -> Unit = {},
         onToolActivity: (AiImportToolActivity) -> Unit = {},
         log: (isError: Boolean, message: String) -> Unit = { _, _ -> },
     ): AiImportRunResult {
         val attachments = toolbox.listAttachments()
         val attachmentsById = attachments.associateBy { it.attachmentId }
-        logAttachmentSummary(attachments, log)
-
-        val initialImages = if (includeVisualTool) {
-            collectInitialPhotoImages(
-                attachments = attachments,
-                toolbox = toolbox,
-                maxImages = maxImagesPerRequest,
-                log = log,
-            )
-        } else {
-            emptyList()
-        }
-
-        val initialUserText = buildInitialUserPrompt(userInput, attachments)
-        log(false, "[USER] $initialUserText")
-        if (initialImages.isNotEmpty()) {
-            log(
-                false,
-                "[USER][INITIAL_IMAGES] count=${initialImages.size}: " +
-                    initialImages.joinToString("; ") {
-                        "${it.label} (${it.widthPx}x${it.heightPx}, ${it.jpegBytes.size}B)"
-                    },
-            )
-        }
-
-        val firstUserMessage = if (initialImages.isNotEmpty()) {
-            AiChatMessage(
-                role = AiChatRole.User,
-                parts = listOf(AiContentPart.Text(initialUserText)) + initialImages.map { img ->
-                    AiContentPart.ImageUrl.fromBytes(
-                        mimeType = img.mimeType,
-                        bytes = img.jpegBytes,
-                        detail = AiImageDetail.High,
-                    )
-                },
-            )
-        } else {
-            AiChatMessage(
-                role = AiChatRole.User,
-                content = initialUserText,
-            )
-        }
 
         val history = ArrayList<AiChatMessage>()
-        systemPrompt?.trim()?.takeIf { it.isNotEmpty() }?.let { sys ->
-            history += AiChatMessage(role = AiChatRole.System, content = sys)
+        if (existingHistory != null && existingHistory.isNotEmpty()) {
+            history.addAll(existingHistory)
+            val revisionPrompt = buildRevisionUserPrompt(userInput)
+            log(false, "[USER][REVISION] $revisionPrompt")
+            history += AiChatMessage(
+                role = AiChatRole.User,
+                content = revisionPrompt,
+            )
+        } else {
+            logAttachmentSummary(attachments, log)
+
+            val initialImages = if (includeVisualTool) {
+                collectInitialPhotoImages(
+                    attachments = attachments,
+                    toolbox = toolbox,
+                    maxImages = maxImagesPerRequest,
+                    log = log,
+                )
+            } else {
+                emptyList()
+            }
+
+            val initialUserText = buildInitialUserPrompt(userInput, attachments)
+            log(false, "[USER] $initialUserText")
+            if (initialImages.isNotEmpty()) {
+                log(
+                    false,
+                    "[USER][INITIAL_IMAGES] count=${initialImages.size}: " +
+                        initialImages.joinToString("; ") {
+                            "${it.label} (${it.widthPx}x${it.heightPx}, ${it.jpegBytes.size}B)"
+                        },
+                )
+            }
+
+            val firstUserMessage = if (initialImages.isNotEmpty()) {
+                AiChatMessage(
+                    role = AiChatRole.User,
+                    parts = listOf(AiContentPart.Text(initialUserText)) + initialImages.map { img ->
+                        AiContentPart.ImageUrl.fromBytes(
+                            mimeType = img.mimeType,
+                            bytes = img.jpegBytes,
+                            detail = AiImageDetail.High,
+                        )
+                    },
+                )
+            } else {
+                AiChatMessage(
+                    role = AiChatRole.User,
+                    content = initialUserText,
+                )
+            }
+
+            systemPrompt?.trim()?.takeIf { it.isNotEmpty() }?.let { sys ->
+                history += AiChatMessage(role = AiChatRole.System, content = sys)
+            }
+            history += firstUserMessage
         }
-        history += firstUserMessage
 
         val tools = AiImportToolDefinitions.buildTools(
             includeVisualTool = includeVisualTool,
@@ -298,6 +311,7 @@ class AiImportAgentUseCase(
                     timetable = recognized,
                     reply = replyText,
                     rounds = round,
+                    sessionHistory = history.toList(),
                 )
             }
 
@@ -368,6 +382,11 @@ class AiImportAgentUseCase(
         attachments.forEach { meta ->
             log(false, "[ATTACHMENT] ${formatAttachmentLine(meta)}")
         }
+    }
+
+    private fun buildRevisionUserPrompt(feedback: String): String = buildString {
+        append("我查看了你刚才提交的课表预览，请按以下修改意见调整课表，完成后再次调用 submit_timetable 提交完整课表：\n")
+        append(feedback.trim())
     }
 
     private fun buildInitialUserPrompt(
