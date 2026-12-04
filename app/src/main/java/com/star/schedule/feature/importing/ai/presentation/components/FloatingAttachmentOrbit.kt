@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
@@ -66,6 +68,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -280,6 +283,7 @@ fun FloatingAttachmentOrbitOverlay(
     focusedItemId: Long? = null,
     focusedCropBox: AiNormalizedCropBox? = null,
     avoidBottomArea: Boolean = false,
+    poppedOut: Boolean = false,
     onRegisterItemOffsetProvider: ((itemId: Long, provider: (() -> Offset)?) -> Unit)? = null,
 ) {
     if (
@@ -503,9 +507,20 @@ fun FloatingAttachmentOrbitOverlay(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        var frozenBurstCenter by remember { mutableStateOf<Offset?>(null) }
+        LaunchedEffect(poppedOut) {
+            frozenBurstCenter = if (poppedOut) {
+                avatarCenterProvider().takeIf { it != Offset.Zero } ?: targetAvatarCenter
+            } else {
+                null
+            }
+        }
+        val effectiveAvatarCenterProvider: () -> Offset = remember(frozenBurstCenter, avatarCenterProvider) {
+            { frozenBurstCenter ?: avatarCenterProvider() }
+        }
         items.forEachIndexed { index, item ->
             key(item.id) {
-                val isFocused = item.id == activeFocusedId
+                val isFocused = !poppedOut && item.id == activeFocusedId
                 val isOutgoing = orbitMode == FloatingOrbitMode.Surround &&
                     !isFocused &&
                     item.id == outgoingCardId
@@ -517,8 +532,10 @@ fun FloatingAttachmentOrbitOverlay(
                 val poseState = surroundPoseStates.getValue(item.id)
                 FloatingAttachmentCard(
                     item = item,
+                    itemOrderIndex = index,
                     orbitMode = orbitMode,
                     isFocused = isFocused,
+                    poppedOut = poppedOut,
                     activeCropBox = if (isFocused) focusedCropBox else null,
                     surroundPoseState = poseState,
                     onReportLiveOffset = { offset ->
@@ -530,7 +547,7 @@ fun FloatingAttachmentOrbitOverlay(
                             )
                         }
                     },
-                    avatarCenterProvider = avatarCenterProvider,
+                    avatarCenterProvider = effectiveAvatarCenterProvider,
                     targetAvatarCenter = targetAvatarCenter,
                     containerSize = containerSize,
                     topSafeInsetPx = topSafeInsetPx,
@@ -555,8 +572,10 @@ fun FloatingAttachmentOrbitOverlay(
 @Composable
 private fun FloatingAttachmentCard(
     item: FloatingAttachmentItem,
+    itemOrderIndex: Int,
     orbitMode: FloatingOrbitMode,
     isFocused: Boolean,
+    poppedOut: Boolean,
     activeCropBox: AiNormalizedCropBox?,
     surroundPoseState: State<SurroundCardPose>,
     onReportLiveOffset: (Offset) -> Unit,
@@ -598,7 +617,27 @@ private fun FloatingAttachmentCard(
     val edgePaddingPx = with(density) { CONTAINER_EDGE_PADDING.toPx() }
     val bobAmplitudePx = with(density) { BOB_AMPLITUDE.toPx() }
 
-    val removable = orbitMode == FloatingOrbitMode.Input
+    val removable = orbitMode == FloatingOrbitMode.Input && !poppedOut
+    val popOutProgress = remember(item.id) { Animatable(if (poppedOut) 1f else 0f) }
+    LaunchedEffect(poppedOut, animationsEnabled) {
+        val target = if (poppedOut) 1f else 0f
+        if (!animationsEnabled) {
+            popOutProgress.snapTo(target)
+        } else if (poppedOut) {
+            delay((itemOrderIndex.coerceIn(0, 8) * 28L))
+            popOutProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 460, easing = FastOutSlowInEasing),
+            )
+        } else {
+            popOutProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+    val maxPopBlurPx = with(density) { 18.dp.toPx() }
+    val minPopTravelPx = with(density) { 96.dp.toPx() }
     val activeClearanceRadiusPx = if (orbitMode == FloatingOrbitMode.Surround) {
         surroundClearanceRadiusPx
     } else {
@@ -978,13 +1017,19 @@ private fun FloatingAttachmentCard(
             )
             // 将整张卡片（含柔影与删除徽章）缓存为离屏 GPU 纹理，避免连续微旋转逐帧重光栅化矢量路径与触发图集冲洗。
             .graphicsLayer {
-                val layerAlpha = enterProgress.value.coerceIn(0f, 1f) * exitProgress.value.coerceIn(0f, 1f)
-                compositingStrategy = if (isFocused && layerAlpha >= 0.999f) {
+                val popP = popOutProgress.value.coerceIn(0f, 1f)
+                val popFade = 1f - ((popP - 0.16f) / 0.84f).coerceIn(0f, 1f)
+                val layerAlpha = (
+                    enterProgress.value.coerceIn(0f, 1f) *
+                        exitProgress.value.coerceIn(0f, 1f) *
+                        popFade
+                    ).coerceIn(0f, 1f)
+                compositingStrategy = if (isFocused && layerAlpha >= 0.999f && popP <= 0.001f) {
                     CompositingStrategy.Auto
                 } else {
                     CompositingStrategy.Offscreen
                 }
-                val phaseActive = currentAnimationsEnabled && !isDragging && !isRemoving
+                val phaseActive = currentAnimationsEnabled && !isDragging && !isRemoving && popP < 0.99f
                 val bobOffsetPx: Float
                 val swayDeg: Float
                 if (phaseActive) {
@@ -993,7 +1038,7 @@ private fun FloatingAttachmentCard(
                         isFocused && activeCropBox != null -> 0.18f
                         isFocused -> 0.4f
                         else -> 1f
-                    }
+                    } * (1f - popP)
                     bobOffsetPx = sin(shiftedPhase) * bobAmplitudePx * motionFactor
                     swayDeg = cos(shiftedPhase) * SWAY_AMPLITUDE_DEG * motionFactor
                 } else {
@@ -1005,6 +1050,19 @@ private fun FloatingAttachmentCard(
                 } else {
                     null
                 }
+                val baseVec = if (surroundPose != null) {
+                    Offset(surroundPose.offsetX, surroundPose.offsetY)
+                } else {
+                    position.value
+                }
+                val baseDist = baseVec.getDistance()
+                val fallbackAngle = (item.slotIndex * 0.72f) - 1.2f
+                val dirX = if (baseDist > 4f) baseVec.x / baseDist else cos(fallbackAngle)
+                val dirY = if (baseDist > 4f) baseVec.y / baseDist else sin(fallbackAngle)
+                val popTravel = maxOf(baseDist * 0.85f, minPopTravelPx) * popP
+                val popScale = 1f + 0.24f * popP
+                val popSpin = (if (itemOrderIndex % 2 == 0) -12f else 12f) * popP
+
                 val dodgeScale = 1f + (surroundPose?.dodgeScaleDelta ?: 0f)
                 val dodgeTilt = surroundPose?.dodgeTiltDeg ?: 0f
                 val combinedScale = (
@@ -1012,13 +1070,25 @@ private fun FloatingAttachmentCard(
                         exitProgress.value *
                         dragScaleState.value *
                         focusScaleState.value *
-                        dodgeScale
+                        dodgeScale *
+                        popScale
                     ).coerceAtLeast(0.2f)
-                translationY = bobOffsetPx
+                translationX = dirX * popTravel
+                translationY = bobOffsetPx + dirY * popTravel
                 scaleX = combinedScale
                 scaleY = combinedScale
-                rotationZ = cardTiltState.value + dodgeTilt + swayDeg
+                rotationZ = cardTiltState.value + dodgeTilt + swayDeg + popSpin
                 alpha = layerAlpha
+                val blurRadius = maxPopBlurPx * popP
+                renderEffect = if (blurRadius > 0.6f) {
+                    BlurEffect(
+                        radiusX = blurRadius,
+                        radiusY = blurRadius,
+                        edgeTreatment = TileMode.Decal,
+                    )
+                } else {
+                    null
+                }
             }
             .semantics {
                 contentDescription = itemDescription

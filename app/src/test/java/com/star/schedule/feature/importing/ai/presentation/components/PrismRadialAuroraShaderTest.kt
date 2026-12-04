@@ -45,4 +45,53 @@ class PrismRadialAuroraShaderTest {
             )
         }
     }
+
+    @Test
+    fun `prism condense agsl avoids direct fract calls and declares condensation uniforms`() {
+        val codeWithoutComments = PRISM_CONDENSE_AGSL
+            .lineSequence()
+            .filterNot { it.trimStart().startsWith("//") }
+            .joinToString("\n")
+        val rawFractCall = Regex("""(?<![A-Za-z0-9_])fract\s*\(""")
+        assertFalse(
+            "PRISM_CONDENSE_AGSL must not call native fract() directly",
+            rawFractCall.containsMatchIn(codeWithoutComments),
+        )
+        val expectedUniforms = listOf(
+            "uRes",
+            "uCenter",
+            "uAvatarTop",
+            "uTableOrigin",
+            "uTableSize",
+            "uSoftScale",
+            "uDpr",
+            "uTime",
+            "uDark",
+            "uReach",
+            "uIntensity",
+            "uPresence",
+            "uEffectivePresence",
+            "uPrism",
+            "uCondense",
+            "uSettleGlobal",
+            "uPrimaryBlockRgb",
+            "uPrimaryOutlineRgb",
+            "uPrimaryTextRgb",
+            "uTertiaryBlockRgb",
+            "uTertiaryOutlineRgb",
+            "uTertiaryBadgeRgb",
+            "uTertiaryTextRgb",
+            "uOnTertiaryBadgeRgb",
+            "uAxisTextTargetRgb",
+            "uSharpBlockShader",
+            "uSharpTextShader",
+            "uSoftShader",
+        )
+        for (uniform in expectedUniforms) {
+            assertTrue(
+                "Missing uniform $uniform in PRISM_CONDENSE_AGSL",
+                Regex("""uniform\s+\w+\s+$uniform\s*;""").containsMatchIn(PRISM_CONDENSE_AGSL),
+            )
+        }
+    }
 }
