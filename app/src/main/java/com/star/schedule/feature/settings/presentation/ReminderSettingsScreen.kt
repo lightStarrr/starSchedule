@@ -280,120 +280,10 @@ private fun ReminderSettingsScreen(
                         }
                     }
 
-                    // 详细选项与测试分组随总开关展开/收起，动效与 AI 设置页云端专属区块保持一致。
-                    item {
-                        AnimatedVisibility(
-                            visible = state.reminderEnabled,
-                            enter = reminderDetailEnter(
-                                userToggledReminder = userToggledReminder,
-                                animationsEnabled = animationsEnabled,
-                            ),
-                            exit = reminderDetailExit(animationsEnabled = animationsEnabled),
-                        ) {
-                            SettingsGroup {
-                                val firstPosition = rows.getValue(ReminderDetailRow.OnlyFirst)
-                                SettingsSwitchItem(
-                                    title = stringResource(R.string.only_first_continuous_title),
-                                    supporting = stringResource(R.string.only_first_continuous_support),
-                                    checked = state.notifyOnlyForFirstContinuousClass,
-                                    onCheckedChange = onNotifyOnlyFirstChange,
-                                    shapeIndex = firstPosition.index,
-                                    shapeCount = firstPosition.count,
-                                )
-                                val iconPosition = rows.getValue(ReminderDetailRow.Icon)
-                                SettingsListItem(
-                                    title = stringResource(R.string.notification_icon_title),
-                                    supporting = stringResource(
-                                        if (state.liveCapsuleIconPath == null) {
-                                            R.string.notification_icon_subtitle_empty
-                                        } else {
-                                            R.string.notification_icon_subtitle_set
-                                        },
-                                    ),
-                                    onClick = { liveIconPicker.launch(arrayOf("image/*")) },
-                                    shapeIndex = iconPosition.index,
-                                    shapeCount = iconPosition.count,
-                                    trailing = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            val iconImage = liveIconBitmap?.let { bmp ->
-                                                remember(bmp) { bmp.asImageBitmap() }
-                                            }
-                                            if (iconImage != null) {
-                                                Image(
-                                                    bitmap = iconImage,
-                                                    contentDescription = null,
-                                                    modifier = Modifier
-                                                        .size(36.dp)
-                                                        .clip(MaterialTheme.shapes.small),
-                                                    contentScale = ContentScale.Crop,
-                                                )
-                                            } else {
-                                                OpticalIcon(
-                                                    painter = painterResource(R.drawable.ic_logo),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                )
-                                            }
-                                            if (state.liveCapsuleIconPath != null) {
-                                                IconButton(onClick = onClearLiveIcon) {
-                                                    OpticalIcon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = stringResource(
-                                                            R.string.action_reset_default,
-                                                        ),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                                )
-                                if (state.liveCapsuleCustomizationAvailable) {
-                                    val colorPosition = rows[ReminderDetailRow.CapsuleColor]
-                                    val templatePosition = rows[ReminderDetailRow.Template]
-                                    if (colorPosition != null && templatePosition != null) {
-                                        SettingsListItem(
-                                            title = stringResource(R.string.live_capsule_bg_title),
-                                            supporting = stringResource(R.string.live_capsule_bg_support),
-                                            onClick = {
-                                                selectedColor = savedColor
-                                                colorPickerController.wheelColor = savedColor
-                                                showColorPicker = true
-                                            },
-                                            shapeIndex = colorPosition.index,
-                                            shapeCount = colorPosition.count,
-                                            trailing = {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(width = 48.dp, height = 24.dp)
-                                                        .background(savedColor, MaterialTheme.shapes.small)
-                                                        .border(
-                                                            1.dp,
-                                                            MaterialTheme.colorScheme.primary,
-                                                            MaterialTheme.shapes.small,
-                                                        ),
-                                                )
-                                            },
-                                        )
-                                        SettingsListItem(
-                                            title = stringResource(R.string.live_notification_template_title),
-                                            supporting = stringResource(liveTemplate.descriptionRes),
-                                            onClick = { showTemplatePicker = true },
-                                            shapeIndex = templatePosition.index,
-                                            shapeCount = templatePosition.count,
-                                            trailing = {
-                                                Text(
-                                                    text = stringResource(liveTemplate.titleRes),
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
+                    // 两个分组放进同一个 AnimatedVisibility(expandFrom = Top)：
+                    // 内部坐标固定在 y = 0，仅底部裁剪线自顶向下平滑揭开，
+                    // 避免拆成两个 LazyColumn item 后上方高度逐像素取整推挤下方卡片造成文字边缘频闪。
+                    item(key = "reminder_details") {
                         AnimatedVisibility(
                             visible = state.reminderEnabled,
                             enter = reminderDetailEnter(
@@ -403,6 +293,107 @@ private fun ReminderSettingsScreen(
                             exit = reminderDetailExit(animationsEnabled = animationsEnabled),
                         ) {
                             Column {
+                                SettingsGroup {
+                                    val firstPosition = rows.getValue(ReminderDetailRow.OnlyFirst)
+                                    SettingsSwitchItem(
+                                        title = stringResource(R.string.only_first_continuous_title),
+                                        supporting = stringResource(R.string.only_first_continuous_support),
+                                        checked = state.notifyOnlyForFirstContinuousClass,
+                                        onCheckedChange = onNotifyOnlyFirstChange,
+                                        shapeIndex = firstPosition.index,
+                                        shapeCount = firstPosition.count,
+                                    )
+                                    val iconPosition = rows.getValue(ReminderDetailRow.Icon)
+                                    SettingsListItem(
+                                        title = stringResource(R.string.notification_icon_title),
+                                        supporting = stringResource(
+                                            if (state.liveCapsuleIconPath == null) {
+                                                R.string.notification_icon_subtitle_empty
+                                            } else {
+                                                R.string.notification_icon_subtitle_set
+                                            },
+                                        ),
+                                        onClick = { liveIconPicker.launch(arrayOf("image/*")) },
+                                        shapeIndex = iconPosition.index,
+                                        shapeCount = iconPosition.count,
+                                        trailing = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                val iconImage = liveIconBitmap?.let { bmp ->
+                                                    remember(bmp) { bmp.asImageBitmap() }
+                                                }
+                                                if (iconImage != null) {
+                                                    Image(
+                                                        bitmap = iconImage,
+                                                        contentDescription = null,
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(MaterialTheme.shapes.small),
+                                                        contentScale = ContentScale.Crop,
+                                                    )
+                                                } else {
+                                                    OpticalIcon(
+                                                        painter = painterResource(R.drawable.ic_logo),
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                                if (state.liveCapsuleIconPath != null) {
+                                                    IconButton(onClick = onClearLiveIcon) {
+                                                        OpticalIcon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = stringResource(
+                                                                R.string.action_reset_default,
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                    if (state.liveCapsuleCustomizationAvailable) {
+                                        val colorPosition = rows[ReminderDetailRow.CapsuleColor]
+                                        val templatePosition = rows[ReminderDetailRow.Template]
+                                        if (colorPosition != null && templatePosition != null) {
+                                            SettingsListItem(
+                                                title = stringResource(R.string.live_capsule_bg_title),
+                                                supporting = stringResource(R.string.live_capsule_bg_support),
+                                                onClick = {
+                                                    selectedColor = savedColor
+                                                    colorPickerController.wheelColor = savedColor
+                                                    showColorPicker = true
+                                                },
+                                                shapeIndex = colorPosition.index,
+                                                shapeCount = colorPosition.count,
+                                                trailing = {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(width = 48.dp, height = 24.dp)
+                                                            .background(savedColor, MaterialTheme.shapes.small)
+                                                            .border(
+                                                                1.dp,
+                                                                MaterialTheme.colorScheme.primary,
+                                                                MaterialTheme.shapes.small,
+                                                            ),
+                                                    )
+                                                },
+                                            )
+                                            SettingsListItem(
+                                                title = stringResource(R.string.live_notification_template_title),
+                                                supporting = stringResource(liveTemplate.descriptionRes),
+                                                onClick = { showTemplatePicker = true },
+                                                shapeIndex = templatePosition.index,
+                                                shapeCount = templatePosition.count,
+                                                trailing = {
+                                                    Text(
+                                                        text = stringResource(liveTemplate.titleRes),
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Spacer(Modifier.height(24.dp))
                                 // 测试行跟在详细选项后面，同样随总开关整块显隐。
                                 SettingsGroup {

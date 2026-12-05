@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,7 +82,7 @@ class ReminderSettingsViewModel(
             liveCapsuleIconPath = prefs.liveCapsuleIconPath,
             liveNotificationTemplate = prefs.liveNotificationTemplate,
         )
-    }.stateIn(
+    }.distinctUntilChanged().stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         ReminderSettingsUiState(),
@@ -90,24 +91,28 @@ class ReminderSettingsViewModel(
     fun setReminderEnabled(enabled: Boolean) {
         val timetableId = uiState.value.currentTimetable?.id ?: return
         viewModelScope.launch {
-            if (enabled) {
-                repository.setPreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED, "false")
-                repository.enableRemindersForTimetable(timetableId)
-            } else {
-                repository.disableReminders()
+            withContext(ioDispatcher) {
+                if (enabled) {
+                    repository.setPreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED, "false")
+                    repository.enableRemindersForTimetable(timetableId)
+                } else {
+                    repository.disableReminders()
+                }
             }
         }
     }
 
     fun setNotifyOnlyForFirstContinuousClass(enabled: Boolean) {
         viewModelScope.launch {
-            repository.setPreference(
-                Constants.PREF_NOTIFY_ONLY_FOR_FIRST_CONTINUOUS_CLASS,
-                enabled.toString(),
-            )
-            if (uiState.value.reminderEnabled) {
-                uiState.value.currentTimetable?.id?.let { timetableId ->
-                    repository.enableRemindersForTimetable(timetableId)
+            withContext(ioDispatcher) {
+                repository.setPreference(
+                    Constants.PREF_NOTIFY_ONLY_FOR_FIRST_CONTINUOUS_CLASS,
+                    enabled.toString(),
+                )
+                if (uiState.value.reminderEnabled) {
+                    uiState.value.currentTimetable?.id?.let { timetableId ->
+                        repository.enableRemindersForTimetable(timetableId)
+                    }
                 }
             }
         }

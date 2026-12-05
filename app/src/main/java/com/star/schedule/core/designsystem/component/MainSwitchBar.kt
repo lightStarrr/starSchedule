@@ -111,7 +111,9 @@ fun MainSwitchBar(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
-            colors = AppSwitchDefaults.colors(containerColor = containerColor),
+            colors = AppSwitchDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
             // 整条已经带有开关语义，这里清空子节点，避免同一个开关被朗读两次。
             modifier = Modifier.clearAndSetSemantics { },
         )
