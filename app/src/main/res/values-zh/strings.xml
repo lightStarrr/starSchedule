@@ -442,7 +442,7 @@
     <string name="new_timetable_title">新建课表</string>
     <string name="new_timetable_manual_title">手动创建</string>
     <string name="new_timetable_manual_support">从空白课表开始排课</string>
-    <string name="new_timetable_section_import">导入现有课表</string>
+    <string name="new_timetable_section_import">从第三方导入</string>
     <string name="new_timetable_wakeup_title">WakeUp 课程表</string>
     <string name="new_timetable_wakeup_support">粘贴分享口令导入</string>
     <string name="new_timetable_sleepdown_title">SleepDown 课程表</string>
