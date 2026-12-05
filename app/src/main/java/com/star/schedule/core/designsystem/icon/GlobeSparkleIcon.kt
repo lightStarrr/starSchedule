@@ -17,6 +17,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import com.star.schedule.core.designsystem.optical.IconOpticalAnalyzer
+import com.star.schedule.core.designsystem.optical.IconOpticalMetrics
+
+/**
+ * 地球组合图标的对齐框特征（对标 Apple `alignmentRectInsets`）：
+ * 仅按主体地球轮廓计算对齐，忽略右下角装饰星星描边的视觉溢出，避免主体轴心被拉偏。
+ */
+val GlobeSparkleOpticalMetrics: IconOpticalMetrics by lazy {
+    IconOpticalAnalyzer.analyze(Icons.Rounded.Public)
+}
 
 /**
  * 地球 + 右下角一颗星星，表示「在网站上用 AI 识别课表」。

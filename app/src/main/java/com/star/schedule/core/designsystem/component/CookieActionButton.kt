@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import com.star.schedule.core.designsystem.color.successColors
+import com.star.schedule.core.designsystem.optical.OpticalAlignmentCalculator
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.coroutines.coroutineScope
@@ -190,6 +192,10 @@ fun CookieActionButton(
         CookieShape(morph, morphProgress, rotation)
     }
 
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val checkMetrics = rememberIconOpticalMetrics(Icons.Rounded.Check)
+    val arrowMetrics = rememberIconOpticalMetrics(Icons.AutoMirrored.Rounded.ArrowForward)
+
     IconButton(
         onClick = onClick,
         interactionSource = interactionSource,
@@ -216,11 +222,18 @@ fun CookieActionButton(
                 modifier = Modifier
                     .size(CHECK_SIZE)
                     .graphicsLayer {
+                        val (dx, dy) = OpticalAlignmentCalculator.resolveStandaloneOpticalOffsetPx(
+                            iconSizePx = this.size.minDimension,
+                            metrics = checkMetrics,
+                            isRtl = isRtl,
+                        )
                         val entered = check.value
                         alpha = entered.coerceIn(0f, 1f)
                         val scale = CHECK_START_SCALE + (1f - CHECK_START_SCALE) * entered
                         scaleX = scale
                         scaleY = scale
+                        translationX = dx
+                        translationY = dy
                     },
             )
             Icon(
@@ -229,7 +242,13 @@ fun CookieActionButton(
                 modifier = Modifier
                     .size(32.dp)
                     .graphicsLayer {
-                        translationX = arrowOffsetX.toPx()
+                        val (dx, dy) = OpticalAlignmentCalculator.resolveStandaloneOpticalOffsetPx(
+                            iconSizePx = this.size.minDimension,
+                            metrics = arrowMetrics,
+                            isRtl = isRtl,
+                        )
+                        translationX = arrowOffsetX.toPx() + dx
+                        translationY = dy
                         alpha = arrowAlpha * (1f - check.value.coerceIn(0f, 1f))
                     },
             )

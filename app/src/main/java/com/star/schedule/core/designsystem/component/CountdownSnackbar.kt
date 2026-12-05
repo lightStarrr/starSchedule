@@ -14,7 +14,6 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -78,14 +77,13 @@ fun CountdownSnackbar(
             actionContentColor = MaterialTheme.colorScheme.primary,
             action = {
                 data.visuals.actionLabel?.let { label ->
-                    TextButton(
+                    AppTextButton(
+                        text = label,
                         onClick = { data.performAction() },
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.primary,
                         ),
-                    ) {
-                        Text(label)
-                    }
+                    )
                 }
             },
         ) {

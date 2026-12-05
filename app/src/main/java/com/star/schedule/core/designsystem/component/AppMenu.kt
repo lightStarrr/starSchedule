@@ -21,13 +21,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.MenuGroupShapes
 import androidx.compose.material3.MenuItemShapes
 import androidx.compose.material3.SelectableDropdownMenuItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
@@ -92,6 +90,12 @@ fun AppMenuGroup(
         pressed = press.pressed,
         itemCount = entries.size,
     )
+    val groupHasLeadingSlot = entries.any { it.leadingIcon != null || it.selected != null }
+    val itemContentPadding = if (groupHasLeadingSlot) {
+        MENU_ITEM_WITH_ICON_CONTENT_PADDING
+    } else {
+        MENU_ITEM_CONTENT_PADDING
+    }
 
     DropdownMenuGroup(
         shapes = morph.containerShapes(),
@@ -104,17 +108,37 @@ fun AppMenuGroup(
             } else {
                 Modifier.padding(top = MENU_ITEM_GAP)
             }
-            val leading: (@Composable () -> Unit)? = entry.leadingIcon?.let { icon ->
-                { Icon(imageVector = icon, contentDescription = null) }
+            val leading: (@Composable () -> Unit)? = when {
+                entry.leadingIcon != null -> {
+                    val icon = entry.leadingIcon
+                    ({
+                        OpticalIconSlot(
+                            imageVector = icon,
+                            slotSize = MENU_SELECTION_ICON_SIZE,
+                            iconSize = MENU_LEADING_ICON_SIZE,
+                        )
+                    })
+                }
+
+                groupHasLeadingSlot && entry.selected == null -> ({
+                    OpticalIconSlot(slotSize = MENU_SELECTION_ICON_SIZE) {}
+                })
+
+                else -> null
             }
 
             if (entry.selected != null) {
                 SelectableDropdownMenuItem(
                     selected = entry.selected,
                     onClick = entry.onClick,
-                    text = { Text(entry.label) },
+                    text = {
+                        OpticalLabel(
+                            text = entry.label,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
                     shapes = morph.itemShapes(index = index),
-                    contentPadding = MENU_ITEM_CONTENT_PADDING,
+                    contentPadding = itemContentPadding,
                     // 库在 selected 翻转时直接换 leading/selectedLeading 分支，勾的退出动画来不及跑；
                     // 恒用同一个 leadingIcon 槽，槽宽固定，勾的进出动画在自己内部完成。
                     leadingIcon = {
@@ -128,9 +152,14 @@ fun AppMenuGroup(
             } else {
                 DropdownMenuItem(
                     onClick = entry.onClick,
-                    text = { Text(entry.label) },
+                    text = {
+                        OpticalLabel(
+                            text = entry.label,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
                     shape = morph.itemShapes(index = index).shape,
-                    contentPadding = MENU_ITEM_CONTENT_PADDING,
+                    contentPadding = itemContentPadding,
                     leadingIcon = leading,
                     modifier = itemModifier,
                 )
@@ -170,10 +199,10 @@ private fun MenuSelectionIcon(
             exit = fadeOut(animationSpec = spec) +
                 scaleOut(animationSpec = spec, targetScale = 0.8f),
         ) {
-            Icon(
+            OpticalIcon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                modifier = Modifier.size(MENU_CHECK_ICON_SIZE),
+                size = MENU_CHECK_ICON_SIZE,
             )
         }
     }
@@ -345,10 +374,18 @@ private fun Shape.cornerRadiiDp(density: Density, direction: LayoutDirection): L
         ?.map { (it / density.density).dp }
         ?: List(4) { MENU_ITEM_SEAM_RADIUS }
 
-/** 菜单项内容的内边距，各种项共用，保证文字左对齐。 */
+/** 纯文本菜单分组的内边距。 */
 private val MENU_ITEM_CONTENT_PADDING = PaddingValues(
     horizontal = 16.dp,
     vertical = 12.dp,
+)
+
+/** 带前置图标槽菜单分组的非对称内边距：前置侧收紧 3dp 抵消图标槽透明留白，全组共用保证文字左对齐。 */
+private val MENU_ITEM_WITH_ICON_CONTENT_PADDING = PaddingValues(
+    start = 13.dp,
+    top = 12.dp,
+    end = 16.dp,
+    bottom = 12.dp,
 )
 
 /** 分组容器的纵向内边距：取 4dp，与胶囊左右的让边一致。 */
@@ -365,8 +402,11 @@ private val MENU_ITEM_INSET = 4.dp
 /** 相邻两项之间的接缝圆角。 */
 private val MENU_ITEM_SEAM_RADIUS = 4.dp
 
-/** 选择项头部槽的固定尺寸。 */
+/** 选择项与动作项头部光学槽的统一固定尺寸。 */
 private val MENU_SELECTION_ICON_SIZE = 24.dp
+
+/** 普通动作项前置图标光学尺寸。 */
+private val MENU_LEADING_ICON_SIZE = 20.dp
 
 /** 勾选图标本体尺寸，小于槽宽，四周留出呼吸空间。 */
 private val MENU_CHECK_ICON_SIZE = 18.dp

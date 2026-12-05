@@ -2,7 +2,6 @@ package com.star.schedule.core.designsystem.component
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
@@ -14,7 +13,7 @@ import androidx.compose.ui.Modifier
  */
 @Composable
 fun SettingChevron(modifier: Modifier = Modifier) {
-    Icon(
+    OpticalIcon(
         imageVector = Icons.Rounded.ChevronRight,
         contentDescription = null,
         modifier = modifier,
