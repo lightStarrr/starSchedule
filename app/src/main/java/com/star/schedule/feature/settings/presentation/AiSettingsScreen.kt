@@ -627,6 +627,7 @@ private fun ConnectivityTestRow(
     }
 
     val supportingColor = when {
+        !rowEnabled && !isTesting -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         modelsEmpty -> MaterialTheme.colorScheme.onSurfaceVariant
         testState is AiConnectivityTestUiState.Success -> success.container
         testState is AiConnectivityTestUiState.Failed -> MaterialTheme.colorScheme.error
@@ -668,7 +669,11 @@ private fun ConnectivityTestRow(
                     AiConnectivityTestUiState.Idle -> OpticalIcon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.ai_connectivity_test_action),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (rowEnabled) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        },
                     )
 
                     AiConnectivityTestUiState.Testing -> LoadingIndicator(

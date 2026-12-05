@@ -14,6 +14,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppCheckboxDefaults
 import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
 import com.star.schedule.core.designsystem.component.OpticalLabelLayout
@@ -115,6 +117,9 @@ internal fun StartupHintDialog(
                                     checked = state.doNotShowAgain,
                                     onCheckedChange = null,
                                     enabled = !state.isSaving,
+                                    colors = AppCheckboxDefaults.colors(
+                                        containerColor = AlertDialogDefaults.containerColor,
+                                    ),
                                     modifier = Modifier.size(20.dp),
                                 )
                             },
@@ -122,6 +127,11 @@ internal fun StartupHintDialog(
                             Text(
                                 text = stringResource(R.string.startup_hint_do_not_show_again),
                                 style = MaterialTheme.typography.labelLarge,
+                                color = if (!state.isSaving) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                },
                             )
                         }
                     }

@@ -44,6 +44,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppSliderDefaults
+import com.star.schedule.core.designsystem.component.AppSwitchDefaults
 import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
 import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.designsystem.component.OpticalLabel
@@ -187,6 +189,14 @@ private fun EffectsIslandContent(
     onBlurRadiusChange: (Float) -> Unit,
     onCollapse: () -> Unit,
 ) {
+    val islandSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val switchColors = AppSwitchDefaults.colors(containerColor = islandSurfaceColor)
+    val blurLabelColor = if (blurEnabled) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -224,6 +234,7 @@ private fun EffectsIslandContent(
             Switch(
                 checked = scrimEnabled,
                 onCheckedChange = onScrimEnabledChange,
+                colors = switchColors,
             )
         }
         Row(
@@ -238,6 +249,7 @@ private fun EffectsIslandContent(
             Switch(
                 checked = blurEnabled,
                 onCheckedChange = onBlurEnabledChange,
+                colors = switchColors,
             )
         }
         Row(
@@ -247,7 +259,7 @@ private fun EffectsIslandContent(
             Text(
                 text = stringResource(R.string.wallpaper_blur_amount),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = blurLabelColor,
             )
             Spacer(Modifier.weight(1f))
             Text(
@@ -256,7 +268,7 @@ private fun EffectsIslandContent(
                     blurRadius.roundToInt(),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = blurLabelColor,
             )
         }
         Slider(
@@ -265,6 +277,7 @@ private fun EffectsIslandContent(
             valueRange = WallpaperPreviewViewModel.BLUR_RADIUS_MIN..
                 WallpaperPreviewViewModel.BLUR_RADIUS_MAX,
             enabled = blurEnabled,
+            colors = AppSliderDefaults.colors(containerColor = islandSurfaceColor),
         )
     }
 }

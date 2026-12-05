@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppSwitchDefaults
 import com.star.schedule.core.designsystem.component.AppTag
 import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
 import com.star.schedule.core.designsystem.component.OpticalIcon
@@ -387,6 +388,9 @@ private fun SolidColorPaletteCardContent(
             Switch(
                 checked = scrimEnabled,
                 onCheckedChange = onScrimEnabledChange,
+                colors = AppSwitchDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
             )
         }
     }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppSwitchDefaults
 import com.star.schedule.core.designsystem.component.AppTextButton
 
 /**
@@ -255,13 +257,23 @@ internal fun SettingsSwitchItem(
                 // 左右分区时用一条竖线把「可点的标题区」和「开关区」分开，
                 // 尺寸与安装器设置页一致：32dp 高，线后留 16dp。
                 if (navigates) {
-                    VerticalDivider(modifier = Modifier.height(32.dp))
+                    VerticalDivider(
+                        modifier = Modifier.height(32.dp),
+                        color = if (enabled) {
+                            DividerDefaults.color
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                        },
+                    )
                     Spacer(Modifier.width(16.dp))
                 }
                 Switch(
                     checked = checked,
                     enabled = enabled,
                     onCheckedChange = onCheckedChange,
+                    colors = AppSwitchDefaults.colors(
+                        containerColor = MaterialTheme.colorScheme.surfaceBright,
+                    ),
                     // 整行即开关时清空子节点语义，避免同一个开关被朗读两次；
                     // 左右分区时保留，让开关自己成为一个可聚焦节点。
                     modifier = if (navigates) Modifier else Modifier.clearAndSetSemantics { },
