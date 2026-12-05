@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -603,6 +604,7 @@ private fun CourseEditFormContent(
                                     },
                                 ),
                                 onClick = onToggleExtendedWeeks,
+                                modifier = Modifier.offset(x = 8.dp),
                                 trailingIcon = if (state.showExtendedWeeks) {
                                     Icons.Rounded.ExpandLess
                                 } else {

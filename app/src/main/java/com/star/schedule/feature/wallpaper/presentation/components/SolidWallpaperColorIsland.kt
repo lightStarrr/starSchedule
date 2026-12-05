@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -340,7 +341,10 @@ private fun SolidColorPaletteCardContent(
                 verticalPadding = 4.dp,
             )
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onCollapse) {
+            IconButton(
+                onClick = onCollapse,
+                modifier = Modifier.offset(x = 12.dp),
+            ) {
                 OpticalIcon(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = stringResource(R.string.wallpaper_effects_collapse),

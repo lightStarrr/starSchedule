@@ -383,14 +383,15 @@ private fun HeaderSplitButtons(
                 OpticalButtonDefaults.connectedButtonContentPadding(
                     index = index,
                     count = visibleItemCount,
-                    baseHorizontal = 16.dp,
-                    vertical = 0.dp,
+                    baseHorizontal = 13.dp,
+                    outerHorizontal = 18.dp,
+                    vertical = 10.dp,
                     leadingIcon = action.icon,
                     textStyle = MaterialTheme.typography.labelLarge,
                     iconSizeOverride = iconSize,
                 )
             } else {
-                null
+                connectedIconContentPadding(position)
             }
             ConnectedActionButton(
                 position = position,
@@ -530,6 +531,7 @@ private fun WeekNavigationSplitButtons(
                     position = ConnectedButtonPosition.LEADING,
                     onClick = onPreviousWeekClick,
                     contentDescription = stringResource(R.string.home_action_previous_week),
+                    contentPadding = connectedIconContentPadding(ConnectedButtonPosition.LEADING),
                 ) {
                     OpticalIcon(
                         imageVector = Icons.Rounded.ChevronLeft,
@@ -546,6 +548,7 @@ private fun WeekNavigationSplitButtons(
                     position = ConnectedButtonPosition.MIDDLE,
                     onClick = onSelectWeekClick,
                     contentDescription = selectWeekDescription,
+                    contentPadding = connectedIconContentPadding(ConnectedButtonPosition.MIDDLE),
                 ) {
                     OpticalIcon(
                         imageVector = Icons.Rounded.Apps,
@@ -562,6 +565,7 @@ private fun WeekNavigationSplitButtons(
                     position = ConnectedButtonPosition.TRAILING,
                     onClick = onNextWeekClick,
                     contentDescription = stringResource(R.string.home_action_next_week),
+                    contentPadding = connectedIconContentPadding(ConnectedButtonPosition.TRAILING),
                 ) {
                     OpticalIcon(
                         imageVector = Icons.Rounded.ChevronRight,
@@ -580,6 +584,18 @@ private enum class ConnectedButtonPosition {
     MIDDLE,
     TRAILING,
     STANDALONE,
+}
+
+/**
+ * D 形分段纯图标按钮内边距：外侧半圆弧端上下角内收，向直缝侧偏移 `2.dp` 使纯图标落在容器面积重心上，
+ * 并保持与默认 `ToggleButtonSize.Small` 一致的 `56.dp × 44.dp` 外框尺寸。
+ */
+private fun connectedIconContentPadding(position: ConnectedButtonPosition): PaddingValues = when (position) {
+    ConnectedButtonPosition.LEADING -> PaddingValues(start = 18.dp, top = 10.dp, end = 14.dp, bottom = 10.dp)
+    ConnectedButtonPosition.TRAILING -> PaddingValues(start = 14.dp, top = 10.dp, end = 18.dp, bottom = 10.dp)
+    ConnectedButtonPosition.MIDDLE,
+    ConnectedButtonPosition.STANDALONE,
+    -> PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 10.dp)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

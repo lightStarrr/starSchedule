@@ -131,6 +131,8 @@ internal fun TimetableCardActionOverlay(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         size = buttonSize,
+                        // Ghostish 底部中央向上内凹，将图标轻微上提以对齐真实填充面积中心
+                        verticalOffset = -buttonSize * 0.045f,
                         onClick = onDelete,
                     )
                 }
@@ -164,6 +166,7 @@ private fun TimetableActionButton(
     containerColor: Color,
     contentColor: Color,
     size: Dp,
+    verticalOffset: Dp = 0.dp,
     onClick: () -> Unit,
 ) {
     Box(
@@ -179,6 +182,7 @@ private fun TimetableActionButton(
             contentDescription = label,
             tint = contentColor,
             size = size * 0.45f,
+            modifier = if (verticalOffset != 0.dp) Modifier.offset(y = verticalOffset) else Modifier,
         )
     }
 }

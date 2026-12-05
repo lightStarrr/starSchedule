@@ -72,7 +72,7 @@ internal fun EmojiPickerPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LazyRow(
@@ -108,6 +108,7 @@ internal fun EmojiPickerPanel(
                 AppTextButton(
                     text = stringResource(R.string.emoji_wallpaper_clear_all),
                     onClick = onClearEmojis,
+                    baseHorizontalPadding = 10.dp,
                 )
                 IconButton(
                     onClick = onConfirmPicker,

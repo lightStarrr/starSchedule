@@ -336,14 +336,18 @@ private fun CourseSettingsScreen(
                                     .focusRequester(searchFocusRequester),
                                 placeholder = { Text(stringResource(R.string.courses_search_hint)) },
                                 leadingIcon = {
-                                    Icon(
+                                    OpticalIcon(
                                         imageVector = Icons.Rounded.Search,
                                         contentDescription = null,
+                                        modifier = Modifier.padding(start = 8.dp),
                                     )
                                 },
                                 trailingIcon = {
                                     if (state.searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = onClearSearchQuery) {
+                                        IconButton(
+                                            onClick = onClearSearchQuery,
+                                            modifier = Modifier.padding(end = 4.dp),
+                                        ) {
                                             OpticalIcon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = stringResource(

@@ -113,7 +113,7 @@ private fun NewTimetableScreen(
                     onClick = onManualCreate,
                     shapeIndex = 0,
                     shapeCount = 1,
-                    leading = { OpticalIconSlot(Icons.Rounded.EditNote) },
+                    leading = { OpticalIconSlot(Icons.Rounded.EditNote, iconSize = 24.dp) },
                 )
             }
 
