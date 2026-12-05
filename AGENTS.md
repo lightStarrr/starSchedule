@@ -121,7 +121,6 @@ fun TimetableSettingsRoute(viewModel: TimetableSettingsViewModel) {
 - Material 组件的实验性或废弃 API 必须集中管理并记录原因，新增代码不得继续扩散已废弃 API。
 - 动画应复用统一规格，并尊重系统减少动态效果设置；避免为了视觉效果引入影响可读性或操作稳定性的动画。
 - 点击水波纹的裁剪：`Card(shape)` / `Surface(shape)` 的圆角只作用于自身内容，`Modifier.clickable`、`combinedClickable`、`toggleable` 挂在外层时，水波纹仍按矩形铺开。这类写法必须在点击修饰符**之前**补 `clip(shape)`，顺序为 `clip(shape) → clickable/toggleable`；反过来写四角的水波纹会溢出。使用带 `onClick` 参数的 `Card(onClick = ...)`、`Surface(onClick = ...)`、`Button`、`IconButton` 时组件内部已处理，不要重复 clip。
-- 禁用态底色预合成与透明度：Material 3 默认 `SwitchDefaults.colors()`、`SliderDefaults.colors()`、`CheckboxDefaults.colors()` 会将禁用态轨道/滑块硬编码 `compositeOver(colorScheme.surface)`，放在 `surfaceBright`、`surfaceContainerHigh` 等亮层级卡片上会呈现发黑下陷色块；所有非 `surface` 容器内的 `Switch`、`Slider`、`Checkbox` 必须使用 `AppSwitchDefaults.colors(containerColor)`、`AppSliderDefaults.colors(containerColor)`、`AppCheckboxDefaults.colors(containerColor)` 传入所在容器实际底色，且禁止在已传入 `enabled = false` 的子控件外层再叠加 `.alpha(0.38f)` 造成双重变暗。
 - 每完成一个新页面并确认功能等价后，应删除对应旧 UI，避免长期维护两套实现。
 - UI 重写期间保持 Room 数据、偏好键、通知行为、Widget 数据和 Provider 协议兼容，除非当前任务明确要求迁移或破坏性调整。
 
@@ -141,14 +140,29 @@ fun TimetableSettingsRoute(viewModel: TimetableSettingsViewModel) {
   - 伴随文字的图标默认通过 `OpticalIconScale` 跟随相邻 `TextStyle` 字号缩放：`Small`（`1.12×`，紧凑徽章与行内展开箭头）、`Medium`（`1.25×`，标准按钮与常规胶囊）、`Large`（`1.45×`，大号主按钮与菜单/列表前置图标），避免在常规按钮和标签中硬编码脱离字号的固定图标尺寸。
   - 系统大字号遵循 `OpticalAlignmentCalculator.resolveEffectiveFontScale` 阻尼曲线：`fontScale <= 1.30f` 时图标 `1:1` 线性跟随；超出 `1.30f` 后平滑收敛斜率（上限 `1.65×`），防止极端大字号下图标挤占正文空间。
 - **水平非对称外边距与内侧字面留白补偿**：
-  - 单侧或双侧带图标的圆角/药丸容器必须通过 `OpticalButtonDefaults.contentPadding`（或 `contentPaddingFromMetrics`）计算非对称水平内边距：带图标一侧根据图标边缘留白率（`inkLeft` / `inkRight`）及端盖圆角曲率（`cornerRoundness`）自动向内收紧，纯文字一侧保留充足视觉留白；胶囊形（`RoundedCornerShape(28.dp)` / `CircleShape`）输入框的前后置图标同样需补偿半圆端盖曲率留白，避免图标紧贴圆弧边缘。
+  - 单侧或双侧带图标的圆角/药丸容器必须通过 `OpticalButtonDefaults.contentPadding`（或 `contentPaddingFromMetrics`）计算非对称水平内边距：带图标一侧根据图标边缘留白率（`inkLeft` / `inkRight`）及端盖圆角曲率（`cornerRoundness`）自动向内收紧，纯文字一侧保留充足视觉留白。
   - 图文之间的净间距由 `OpticalLabel` / `OpticalLabelLayout` 根据图标朝向文字一侧的透明留白率自动收紧补偿，避免宽留白图标与文字脱节。
   - 图标存在动态显隐（如 `AppSelectableChip` 选中勾选滑入）或前后置形态过渡（如灵动胶囊、粘连变形操作栏）时，必须绑定实时动画进度 `leadingProgress` / `trailingProgress`，使外侧内边距与内侧图文间距随动画帧连续插值，不得跳变。
-  - M3 Expressive 横向分段连接按钮组（Connected Button Group）必须使用 `OpticalButtonDefaults.connectedButtonContentPadding(index, count, ...)`，区分外侧半圆弧端（首项左端、末项右端，`roundness = 1f`）与内侧直缝小圆角端（`roundness = 0.25f`）进行弧度补偿。
-- **独立图标质心微移与边界说明**：
-  - 矢量图标的包围盒与填充面积融合质心由纯 Kotlin 分析器 `IconOpticalAnalyzer` 提取并缓存；方向性或偏心图标（如 `Send`、`PlayArrow`、`EditNote`、`ChevronRight`）在独立容器中由 `OpticalIcon` 通过 `graphicsLayer` 完成质心微移补偿（水平钳制在 `±8%`、垂直钳制在 `±16%` 且不越出安全边距，自动处理 RTL 镜像），不引入额外重组；同一 `AppMenu` 跨多个分组时必须保持全菜单统一的图标槽列宽。
-  - 带右上角星芒等外扩装饰的复合图标（如 `GlobeSparkleIcon`）应以主体轮廓作为对齐基准并提供显式 `IconOpticalMetrics`，避免装饰角标拉偏主体重心。
+  - M3 Expressive 横向分段连接按钮组（Connected Button Group）必须使用 `OpticalButtonDefaults.connectedButtonContentPadding(index, count, ...)` 或 `connectedIconContentPadding`，区分外侧半圆弧端（首项左端、末项右端，`roundness = 1f`）与内侧直缝小圆角端（`roundness = 0.25f`）进行弧度补偿；同一组内文字按钮与纯图标按钮混排时，垂直内边距与总高度必须完全一致。
+- **列表列轴、胶囊嵌套与异形边缘细节约束**：
+  - **同页列表与多组菜单列轴统一**：同一设置页或列表页内，若主体行配有前置图标，页面内所有同级行（含额度进度行等自定义结构）均须配置 `OpticalIconSlot`，严禁个别行漏配导致正文起始列出现折线；同组行的尾部指示图标容器统一使用 `24.dp` 宽度，避免混用 `28.dp` 导致右侧图标列内偏；多分组弹出菜单（`AppMenu`）必须跨全部分组统一计算并预留前置图标槽列宽，禁止按单组独立计算导致跨组文字错列。
+  - **胶囊输入框与嵌套按钮端盖补偿**：全胶囊形 `OutlinedTextField`（`RoundedCornerShape(28.dp)` / `CircleShape`）默认 `12.dp` 图标边距未计入半圆曲率，须对前后置图标额外补充内推边距避免贴弧；当胶囊容器一端为纯元素（如 Emoji/文本）、另一端嵌套自带水平内边距的 `AppTextButton` / `IconButton` 时，外层容器须采用左宽右紧的非对称水平内边距抵消子按钮留白，确保两端视觉留白对称。
+  - **边缘无底色热区控件的透明留白抵消**：在卡片头部、区块底栏或弹窗底部边缘放置带透明触控留白的控件（如 `48.dp` 的收起 `IconButton`、带圆形水波纹外扩的 `Checkbox` 行、透明底色的可点击 `AppTag`）时，须通过 `Modifier.offset(x = ...)` 抵消其外侧透明留白，使可见图标/复选框边缘与上下方内容边界严格齐平，同时保留完整点击热区与水波纹。
+  - **异形容器与独立图标质心微移**：矢量图标的包围盒与填充面积融合质心由纯 Kotlin 分析器 `IconOpticalAnalyzer` 提取并缓存，独立容器内由 `OpticalIcon` 通过 `graphicsLayer` 完成质心微移（水平钳制在 `±8%`、垂直钳制在 `±16%` 且不越出安全边距，自动处理 RTL 镜像）；底部内凹等非对称异形容器（如 `MaterialShapes.Ghostish`）须按有效填充面积中心额外传入 `verticalOffset` / `horizontalOffset` 修正视觉重心；带右上角星芒等外扩装饰的复合图标（如 `GlobeSparkleIcon`）以主体轮廓提供显式 `IconOpticalMetrics`。
   - `core/designsystem/optical/` 保持为不依赖 Android Runtime 与 Compose 状态的纯 Kotlin 计算层，修改对齐系数或几何积分算法时必须同步更新 `OpticalAlignmentTest` 单元测试。桌面小组件（`platform/widget` Glance `RemoteViews`）与厂商原生通知布局受系统远端视图限制，按第八节兼容性边界维护。
+
+### 禁用态配色、底色预合成与半透明叠加规范
+
+- **容器感知底色预合成（禁止硬编码 `surface` 造成发黑下陷）**：
+  - Material 3 默认 `SwitchDefaults.colors()`、`SliderDefaults.colors()`、`CheckboxDefaults.colors()` 为避免滑块与轨道透底，会将禁用态半透明颜色硬编码 `compositeOver(colorScheme.surface)`；当控件位于 `surfaceBright`、`surfaceContainerHigh`、`AlertDialog` 等高于 `surface` 的亮层级容器内时，深色模式下会呈现比卡片甚至页面背景更黑的下陷色块。
+  - 所有非 `surface` 容器内的 `Switch`、`Slider`、`Checkbox` 必须统一使用 `AppSwitchDefaults.colors(containerColor)`、`AppSliderDefaults.colors(containerColor)`、`AppCheckboxDefaults.colors(containerColor)` 传入所在容器的实际底色完成预合成；自绘 Canvas 操作条（如 `UpdateMetaballActions`）同样须基于所在页面实际底色（如 `surfaceContainer`）合成禁用色。
+- **禁止外层重复半透明叠加**：
+  - 列表项或主开关条（如 `MainSwitchBar`、`SegmentedListItem`）禁用时，卡片容器本身应保持不透明实体底色，仅将内部前景图文与控件置为禁用态；严禁在已传入 `enabled = false` 的子控件外层再叠加 `Modifier.alpha(0.38f)`，造成卡片变透且前景透明度被二次相乘变暗。
+- **无内置禁用色容器与附属元素的同步淡化**：
+  - `Surface(onClick = ..., enabled = false)` 与 `BasicTextField(enabled = false)` 原生仅关闭交互而不切换颜色；封装可点击胶囊/标签（如 `AppTag`、`AppSelectableChip`）或自定义输入框时，必须显式处理 `!enabled` 下的容器底色（`onSurface 12%`，透明底保持透明）、描边（`onSurface 12%`）与前景内容色（`onSurface 38%`）。
+  - 行内或卡片内的附属元素——包括左右分区开关行的 `VerticalDivider`、禁用滑块关联的标题与数值文案、禁用复选框旁的文字，以及因显式传入 `color` / `tint` 覆盖了 `LocalContentColor` 的副文案和尾部图标——在 `!enabled` 时必须同步淡化（分割线与描边 `12%`、文字与图标 `38%`），禁止出现主标题已置灰而分割线、副文案或尾部图标仍保持全亮。
+- **复合 Canvas 图标的半透明防叠亮**：
+  - 前景装饰叠在主体图形之上的复合图标（如 `GlobeSparkleIcon`），在绘制前景装饰前必须先用所在容器的实体 `background` 同时填充装饰图形内部与外扩间隙；否则禁用态下 `LocalContentColor` 变为 `38%` 半透明时，前景装饰与底层主体的半透明像素叠加会导致重叠区域局部偏亮。
 
 ### Edge-to-edge 与系统栏
 
