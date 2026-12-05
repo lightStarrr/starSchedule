@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -399,6 +400,7 @@ private fun RefreshIntervalMenu(
     val actionEntries = listOf(
         MenuEntry(
             label = stringResource(R.string.datasource_interval_custom_option),
+            leadingIcon = Icons.Rounded.Tune,
             onClick = {
                 onDismiss()
                 onCustom()

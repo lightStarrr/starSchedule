@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -54,6 +55,7 @@ import com.star.schedule.core.designsystem.component.OpticalIconSlot
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.component.SettingChevron
+import com.star.schedule.core.designsystem.icon.WakeUpLogoIcon
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -177,6 +179,9 @@ private fun SettingsScreen(
                                     },
                                     shapeIndex = position.index,
                                     shapeCount = position.count,
+                                    leading = {
+                                        OpticalIconSlot { WakeUpLogoIcon() }
+                                    },
                                 )
                             }
                             val reminderPosition = positions.getValue(SettingsRow.Reminder)
@@ -199,6 +204,9 @@ private fun SettingsScreen(
                                 },
                                 shapeIndex = reminderPosition.index,
                                 shapeCount = reminderPosition.count,
+                                leading = {
+                                    OpticalIconSlot(Icons.Rounded.Notifications)
+                                },
                             )
                         }
                     }

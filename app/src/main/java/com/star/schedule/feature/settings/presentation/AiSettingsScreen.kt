@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -659,7 +661,7 @@ private fun ConnectivityTestRow(
             label = "ai_connectivity_trailing",
         ) { target ->
             Box(
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 when (target) {
@@ -670,13 +672,13 @@ private fun ConnectivityTestRow(
                     )
 
                     AiConnectivityTestUiState.Testing -> LoadingIndicator(
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(24.dp),
                     )
 
                     is AiConnectivityTestUiState.Success -> Surface(
                         shape = CircleShape,
                         color = success.container,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(24.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             OpticalIcon(
@@ -691,7 +693,7 @@ private fun ConnectivityTestRow(
                     is AiConnectivityTestUiState.Failed -> Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(24.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             OpticalIcon(
@@ -779,6 +781,7 @@ private fun QuotaRow(
             AiUsageUiState.Unavailable -> stringResource(R.string.ai_usage_unavailable_hint)
         },
         fraction = ready?.usage?.takeUnless { it.quotaUnlimited }?.usedFraction,
+        leading = { OpticalIconSlot(Icons.Rounded.DonutLarge) },
         onRetry = onRetry.takeIf { usage == AiUsageUiState.Unavailable },
         shapeIndex = shapeIndex,
         shapeCount = shapeCount,
@@ -829,6 +832,7 @@ private fun ProviderMenu(
     val actionEntries = listOf(
         MenuEntry(
             label = newLabel,
+            leadingIcon = Icons.Rounded.Add,
             onClick = {
                 onDismiss()
                 onNewProvider()

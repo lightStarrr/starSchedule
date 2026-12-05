@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -89,6 +91,7 @@ internal fun StartupHintDialog(
                     )
                     Box(
                         modifier = Modifier
+                            .offset(x = (-10).dp)
                             .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .toggleable(
@@ -97,13 +100,13 @@ internal fun StartupHintDialog(
                                 role = Role.Checkbox,
                                 onValueChange = onDoNotShowAgainChange,
                             )
-                            // 放在 toggleable 之后，波纹会把这段留白也包进去，
-                            // 复选框侧做非对称内缩补偿，与胶囊右侧文字留白保持均衡。
+                            // 放在 toggleable 之后，波纹会把这段留白也包进去；
+                            // 外层负向偏移将复选框左边缘与弹窗正文左边界对齐，同时保留完整圆形水波纹。
                             .padding(togglePadding),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         OpticalLabelLayout(
-                            referenceFontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                            referenceFontSize = MaterialTheme.typography.labelLarge.fontSize,
                             leadingMetrics = IconOpticalMetrics.Balanced,
                             baseGap = 10.dp,
                             singleLineOpticalCenter = true,
@@ -112,12 +115,13 @@ internal fun StartupHintDialog(
                                     checked = state.doNotShowAgain,
                                     onCheckedChange = null,
                                     enabled = !state.isSaving,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             },
                         ) {
                             Text(
                                 text = stringResource(R.string.startup_hint_do_not_show_again),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.labelLarge,
                             )
                         }
                     }

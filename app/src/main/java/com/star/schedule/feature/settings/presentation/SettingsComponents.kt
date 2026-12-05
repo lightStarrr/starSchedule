@@ -151,12 +151,14 @@ internal fun SettingsQuotaItem(
     fraction: Float?,
     shapeIndex: Int,
     shapeCount: Int,
+    leading: (@Composable () -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
 ) {
     SegmentedListItem(
         shapes = ListItemDefaults.segmentedShapes(shapeIndex, shapeCount),
         colors = settingsItemColors(),
         verticalAlignment = Alignment.CenterVertically,
+        leadingContent = leading,
         // 数值放在标题行内，而不是 trailingContent：后者会把支撑内容挤窄，进度条只剩半截
         content = {
             Row(verticalAlignment = Alignment.CenterVertically) {
