@@ -49,6 +49,8 @@ app/src/main/java/com/star/schedule/
 ├─ core/
 │  ├─ common/
 │  ├─ designsystem/
+│  │  ├─ component/
+│  │  └─ optical/
 │  ├─ model/
 │  ├─ database/
 │  │  ├─ AppDatabase.kt
@@ -121,6 +123,31 @@ fun TimetableSettingsRoute(viewModel: TimetableSettingsViewModel) {
 - 点击水波纹的裁剪：`Card(shape)` / `Surface(shape)` 的圆角只作用于自身内容，`Modifier.clickable`、`combinedClickable`、`toggleable` 挂在外层时，水波纹仍按矩形铺开。这类写法必须在点击修饰符**之前**补 `clip(shape)`，顺序为 `clip(shape) → clickable/toggleable`；反过来写四角的水波纹会溢出。使用带 `onClick` 参数的 `Card(onClick = ...)`、`Surface(onClick = ...)`、`Button`、`IconButton` 时组件内部已处理，不要重复 clip。
 - 每完成一个新页面并确认功能等价后，应删除对应旧 UI，避免长期维护两套实现。
 - UI 重写期间保持 Room 数据、偏好键、通知行为、Widget 数据和 Provider 协议兼容，除非当前任务明确要求迁移或破坏性调整。
+
+### 图标与文字视觉对齐及动态边距补偿
+
+新增或修改任何按钮、徽章、胶囊标签、菜单、列表项、提示条及图文混排行时，必须统一使用 `core/designsystem` 中的光学对齐与动态边距补偿原语，禁止手写裸组件对称排版：
+
+- **组件选型要求**：
+  - 标准按钮统一使用 `AppButton`、`AppFilledTonalButton`、`AppTextButton`，禁止直接使用 Material `Button` / `FilledTonalButton` / `TextButton` 手写 `Icon + Spacer + Text` 及对称水平内边距。
+  - 状态徽章、动作胶囊与可选中过滤签统一使用 `AppTag`、`AppSelectableChip`，禁止使用左右等宽 `padding(horizontal = ...)` 的 `Surface + Row` 或裸用 Material `AssistChip` / `FilterChip` / `SuggestionChip`。
+  - 卡片标题、提示横幅、分段标题、多行项目符号及自定义容器内的图文混排统一使用 `OpticalLabel`（纯文本）或 `OpticalLabelLayout`（含 `AnimatedContent`、`RollingText`、多行 `Column` 等自定义槽位）。
+  - 圆形按钮、饼干按钮、浮动按钮、纯图标分段按钮及独立图标容器统一使用 `OpticalIcon`；菜单、底栏列表与设置项等跨行图文结构的前置图标列统一使用固定槽宽的 `OpticalIconSlot`，确保不同宽高比图标右侧的正文起始列严格对齐。
+- **垂直光学对齐（首行字面中心锚定）**：
+  - 图文同行必须在测量阶段读取文本 `FirstBaseline`，将图标自身的垂直光学中心（`IconOpticalMetrics.opticalCenterY`）锚定到 `FirstBaseline - 0.36 * fontSize`（同时对齐西文 Cap-Height 中心 `0.355em` 与中文汉字字面中心 `0.360em`）；单行芯片与按钮开启 `singleLineOpticalCenter` 消除字体上下留白造成的偏移。
+  - 可折行或多行图文结构（如冲突警告卡、更新日志列表、带副标题的设置项）必须锁定在第一行文字光学中心；严禁对可折行 `Row` 使用 `Alignment.CenterVertically` 导致换行后图标掉入行间夹缝，也严禁使用 `padding(top = 2.dp)` 等固定像素/dp 偏移硬凑对齐。
+- **字号联动图标尺寸与无障碍阻尼**：
+  - 伴随文字的图标默认通过 `OpticalIconScale` 跟随相邻 `TextStyle` 字号缩放：`Small`（`1.12×`，紧凑徽章与行内展开箭头）、`Medium`（`1.25×`，标准按钮与常规胶囊）、`Large`（`1.45×`，大号主按钮与菜单/列表前置图标），避免在常规按钮和标签中硬编码脱离字号的固定图标尺寸。
+  - 系统大字号遵循 `OpticalAlignmentCalculator.resolveEffectiveFontScale` 阻尼曲线：`fontScale <= 1.30f` 时图标 `1:1` 线性跟随；超出 `1.30f` 后平滑收敛斜率（上限 `1.65×`），防止极端大字号下图标挤占正文空间。
+- **水平非对称外边距与内侧字面留白补偿**：
+  - 单侧或双侧带图标的圆角/药丸容器必须通过 `OpticalButtonDefaults.contentPadding`（或 `contentPaddingFromMetrics`）计算非对称水平内边距：带图标一侧根据图标边缘留白率（`inkLeft` / `inkRight`）及端盖圆角曲率（`cornerRoundness`）自动向内收紧，纯文字一侧保留充足视觉留白。
+  - 图文之间的净间距由 `OpticalLabel` / `OpticalLabelLayout` 根据图标朝向文字一侧的透明留白率自动收紧补偿，避免宽留白图标与文字脱节。
+  - 图标存在动态显隐（如 `AppSelectableChip` 选中勾选滑入）或前后置形态过渡（如灵动胶囊、粘连变形操作栏）时，必须绑定实时动画进度 `leadingProgress` / `trailingProgress`，使外侧内边距与内侧图文间距随动画帧连续插值，不得跳变。
+  - M3 Expressive 横向分段连接按钮组（Connected Button Group）必须使用 `OpticalButtonDefaults.connectedButtonContentPadding(index, count, ...)`，区分外侧半圆弧端（首项左端、末项右端，`roundness = 1f`）与内侧直缝小圆角端（`roundness = 0.25f`）进行弧度补偿。
+- **独立图标质心微移与边界说明**：
+  - 矢量图标的包围盒与填充面积融合质心由纯 Kotlin 分析器 `IconOpticalAnalyzer` 提取并缓存；方向性或偏心图标（如 `Send`、`PlayArrow`、`ArrowBackIosNew`、`ChevronRight`）在独立容器中由 `OpticalIcon` 通过 `graphicsLayer` 完成质心微移补偿（幅度钳制在 `±8%` 图标尺寸内，自动处理 RTL 镜像），不引入额外重组。
+  - 带右上角星芒等外扩装饰的复合图标（如 `GlobeSparkleIcon`）应以主体轮廓作为对齐基准并提供显式 `IconOpticalMetrics`，避免装饰角标拉偏主体重心。
+  - `core/designsystem/optical/` 保持为不依赖 Android Runtime 与 Compose 状态的纯 Kotlin 计算层，修改对齐系数或几何积分算法时必须同步更新 `OpticalAlignmentTest` 单元测试。桌面小组件（`platform/widget` Glance `RemoteViews`）与厂商原生通知布局受系统远端视图限制，按第八节兼容性边界维护。
 
 ### Edge-to-edge 与系统栏
 
