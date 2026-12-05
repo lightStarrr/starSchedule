@@ -433,7 +433,41 @@ class AiImportToolExecutor(
                 )
             }
         }
-        return result
+        return deduplicateAndMergeCourses(result)
+    }
+
+    /**
+     * 对同名、同星期、同节次、同地点、同教师的重复课程条目自动合并周次并去重，
+     * 防止教务课表中跨多个「大节」行重复填写同一条课程串时生成双份重复记录。
+     */
+    private fun deduplicateAndMergeCourses(courses: List<ImportedCourse>): List<ImportedCourse> {
+        if (courses.size <= 1) return courses
+        data class CourseIdentityKey(
+            val name: String,
+            val dayOfWeek: Int,
+            val periods: List<Int>,
+            val location: String,
+            val teacher: String,
+        )
+        val merged = LinkedHashMap<CourseIdentityKey, ImportedCourse>(courses.size)
+        for (course in courses) {
+            val key = CourseIdentityKey(
+                name = course.name,
+                dayOfWeek = course.dayOfWeek,
+                periods = course.periods,
+                location = course.location,
+                teacher = course.teacher,
+            )
+            val existing = merged[key]
+            if (existing == null) {
+                merged[key] = course
+            } else {
+                merged[key] = existing.copy(
+                    weeks = (existing.weeks + course.weeks).distinct().sorted(),
+                )
+            }
+        }
+        return merged.values.toList()
     }
 
     private fun parseArgumentsObject(raw: String): JsonObject? =

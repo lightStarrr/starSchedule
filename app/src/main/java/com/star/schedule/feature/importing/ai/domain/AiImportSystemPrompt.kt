@@ -44,10 +44,10 @@ object AiImportSystemPrompt {
             ## 字段与提取规则
             - 严禁编造材料中不存在的课程、教师、地点、时间或日期。
             - `courses` 为必填非空数组（若材料确实无课表且用户取消则不要提交）：
-              - `name`：课程名称（不超过 ${CourseRules.COURSE_NAME_MAX_LENGTH} 字）。
-              - `teacher`、`location`：任课教师（<= ${CourseRules.COURSE_TEACHER_MAX_LENGTH} 字）、上课地点（<= ${CourseRules.COURSE_LOCATION_MAX_LENGTH} 字）；未注明则传空串 `""`。
+              - `name`：纯课程名称（不超过 ${CourseRules.COURSE_NAME_MAX_LENGTH} 字），需剥离教务导出串附带的学时/学分/课程性质标记（如 `[64][必修]`、`[32][专选]`）。
+              - `teacher`、`location`：任课教师（<= ${CourseRules.COURSE_TEACHER_MAX_LENGTH} 字，若教务串把空职称拼在姓名末尾如`张三无`请去掉末尾`无`，附带职称如`李四高级工程师`可保留纯姓名`李四`）、上课地点（<= ${CourseRules.COURSE_LOCATION_MAX_LENGTH} 字）；未注明则传空串 `""`。
               - `day_of_week`：整数 `1` 到 `7`（`1`=周一 … `7`=周日）。
-              - `periods`：上课节次正整数数组（如 `[1, 2]`，范围 `1-24`）。同一门课在不同星期或不同节次上课时，应拆分为多条记录。
+              - `periods`：上课节次正整数数组（如 `[1, 2]`，范围 `1-24`）。同一门课在不同星期或不同节次上课时，应拆分为多条记录；若教务表格按“第一大节/第二大节…”分行且把同一条跨多节课程（如 `[01-02-03-04节]`）在相邻大节行重复填写了多遍，以课程内标明的具体节次为准只提取一次，切勿重复提交。
               - `weeks`：上课周次整数数组（范围 `${CourseRules.MIN_WEEK}-${CourseRules.MAX_WEEK}`）。必须将“1-16周”“1-15单周”“2-16双周”“1-4,6-10周”等完整展开为具体周次列表（如单周 `[1, 3, 5, ...]`）。
             - `timetable_name`：结合材料概括一个简洁自然的课表名称（例如“2026春课表”“2026-2027第一学期课表”），避免冗余括号或“等”字；材料未提及时可结合内容简短命名。
             - `start_date`：仅当材料明确给出第一周周一（或开学第一周）具体日期时填写 `yyyy-MM-dd`；否则省略。

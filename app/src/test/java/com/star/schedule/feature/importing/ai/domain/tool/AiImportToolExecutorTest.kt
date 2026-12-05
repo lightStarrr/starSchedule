@@ -320,6 +320,53 @@ class AiImportToolExecutorTest {
     }
 
     @Test
+    fun `submit_timetable deduplicates repeated rows across major periods and merges weeks`() = runTest {
+        val executor = AiImportToolExecutor(toolbox = FakeToolbox())
+
+        val outcome = executor.execute(
+            AiToolCall(
+                id = "call_sub_dedup",
+                function = AiToolCallFunction(
+                    name = AiImportToolDefinitions.TOOL_SUBMIT_TIMETABLE,
+                    arguments = """
+                        {
+                          "timetable_name": "2025-2026第二学期",
+                          "lesson_times": [
+                            {"period": 1, "start_time": "08:00", "end_time": "08:45"},
+                            {"period": 2, "start_time": "08:55", "end_time": "09:40"},
+                            {"period": 3, "start_time": "10:00", "end_time": "10:45"},
+                            {"period": 4, "start_time": "10:55", "end_time": "11:40"}
+                          ],
+                          "courses": [
+                            {
+                              "name": "基于Java的Web应用程序开发",
+                              "teacher": "张有根",
+                              "location": "2201公共机房06",
+                              "day_of_week": 2,
+                              "periods": [1, 2, 3, 4],
+                              "weeks": [1, 2, 3, 4]
+                            },
+                            {
+                              "name": "基于Java的Web应用程序开发",
+                              "teacher": "张有根",
+                              "location": "2201公共机房06",
+                              "day_of_week": 2,
+                              "periods": [1, 2, 3, 4],
+                              "weeks": [1, 2, 3, 4, 5, 6, 7, 8]
+                            }
+                          ]
+                        }
+                    """.trimIndent(),
+                ),
+            ),
+        )
+        val plan = outcome.submittedTimetable?.plan
+        assertNotNull(plan)
+        assertEquals(1, plan!!.courses.size)
+        assertEquals((1..8).toList(), plan.courses.single().weeks)
+    }
+
+    @Test
     fun `submit_timetable requires complete contiguous increasing lesson_times covering courses`() = runTest {
         val executor = AiImportToolExecutor(toolbox = FakeToolbox())
 
