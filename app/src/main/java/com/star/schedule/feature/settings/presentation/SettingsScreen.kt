@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.BuildConfig
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalIconSlot
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.component.SettingChevron
@@ -213,7 +214,7 @@ private fun SettingsScreen(
                                 shapeIndex = 0,
                                 shapeCount = 1,
                                 leading = {
-                                    Icon(Icons.Rounded.VisibilityOff, contentDescription = null)
+                                    OpticalIconSlot(Icons.Rounded.VisibilityOff)
                                 },
                             )
                         }
@@ -229,7 +230,7 @@ private fun SettingsScreen(
                                 shapeIndex = 0,
                                 shapeCount = 1,
                                 leading = {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                    OpticalIconSlot(Icons.Rounded.AutoAwesome)
                                 },
                                 trailing = { SettingChevron() },
                             )
@@ -247,7 +248,7 @@ private fun SettingsScreen(
                                 shapeIndex = 0,
                                 shapeCount = 1,
                                 leading = {
-                                    Icon(Icons.Rounded.Shield, contentDescription = null)
+                                    OpticalIconSlot(Icons.Rounded.Shield)
                                 },
                             )
                         }
@@ -263,7 +264,7 @@ private fun SettingsScreen(
                                 shapeIndex = 0,
                                 shapeCount = 1,
                                 leading = {
-                                    Icon(Icons.Rounded.CloudSync, contentDescription = null)
+                                    OpticalIconSlot(Icons.Rounded.CloudSync)
                                 },
                                 trailing = { SettingChevron() },
                             )
@@ -280,7 +281,7 @@ private fun SettingsScreen(
                                 shapeIndex = 0,
                                 shapeCount = 2,
                                 leading = {
-                                    Icon(Icons.Rounded.Autorenew, contentDescription = null)
+                                    OpticalIconSlot(Icons.Rounded.Autorenew)
                                 },
                                 trailing = { SettingChevron() },
                             )
@@ -294,7 +295,7 @@ private fun SettingsScreen(
                                 onClick = onOpenAbout,
                                 shapeIndex = 1,
                                 shapeCount = 2,
-                                leading = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                leading = { OpticalIconSlot(Icons.Rounded.Info) },
                                 trailing = { SettingChevron() },
                             )
                         }

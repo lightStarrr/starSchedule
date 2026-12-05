@@ -63,6 +63,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
 import com.star.schedule.core.common.Constants
 import com.star.schedule.core.designsystem.color.successColors
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalIconSlot
 import com.star.schedule.core.designsystem.component.AppMenu
 import com.star.schedule.core.designsystem.component.MenuEntry
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
@@ -172,12 +174,12 @@ private fun AiSettingsScreen(
                             onClick = { menuExpanded = true },
                             shapeIndex = providerPosition.index,
                             shapeCount = providerPosition.count,
-                            leading = { Icon(Icons.Rounded.Cloud, contentDescription = null) },
+                            leading = { OpticalIconSlot(Icons.Rounded.Cloud) },
                             trailing = {
                                 // 菜单以这个图标为锚点展开，所以图标与菜单必须同一层；
                                 // 图标本身不接点击，展开由整行的 onClick 触发
                                 Box {
-                                    Icon(
+                                    OpticalIcon(
                                         imageVector = Icons.Rounded.UnfoldMore,
                                         contentDescription = stringResource(
                                             R.string.ai_provider_menu,
@@ -291,11 +293,11 @@ private fun ModelRow(
         onClick = onClick,
         shapeIndex = shapeIndex,
         shapeCount = shapeCount,
-        leading = { Icon(Icons.Rounded.Memory, contentDescription = null) },
+        leading = { OpticalIconSlot(Icons.Rounded.Memory) },
         trailing = {
             // 纯图标只作指示，展开菜单走整行点击
             Box {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.UnfoldMore,
                     contentDescription = stringResource(R.string.ai_model_menu),
                 )
@@ -364,11 +366,11 @@ private fun ReasoningRow(
         },
         shapeIndex = shapeIndex,
         shapeCount = shapeCount,
-        leading = { Icon(Icons.Rounded.Psychology, contentDescription = null) },
+        leading = { OpticalIconSlot(Icons.Rounded.Psychology) },
         trailing = {
             // 纯图标只作指示，展开菜单走整行点击
             Box {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.UnfoldMore,
                     contentDescription = stringResource(R.string.ai_reasoning_menu),
                 )
@@ -524,10 +526,10 @@ private fun RetryCountRow(
         onClick = { menuExpanded = true },
         shapeIndex = shapeIndex,
         shapeCount = shapeCount,
-        leading = { Icon(Icons.Rounded.Replay, contentDescription = null) },
+        leading = { OpticalIconSlot(Icons.Rounded.Replay) },
         trailing = {
             Box {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.UnfoldMore,
                     contentDescription = stringResource(R.string.ai_retry_menu),
                 )
@@ -633,7 +635,7 @@ private fun ConnectivityTestRow(
     val scaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     val leadingSlot: @Composable () -> Unit = {
-        Icon(Icons.Rounded.NetworkCheck, contentDescription = null)
+        OpticalIconSlot(Icons.Rounded.NetworkCheck)
     }
     val titleSlot: @Composable () -> Unit = {
         Text(stringResource(R.string.ai_connectivity_test_title))
@@ -661,7 +663,7 @@ private fun ConnectivityTestRow(
                 contentAlignment = Alignment.Center,
             ) {
                 when (target) {
-                    AiConnectivityTestUiState.Idle -> Icon(
+                    AiConnectivityTestUiState.Idle -> OpticalIcon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(R.string.ai_connectivity_test_action),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -677,11 +679,11 @@ private fun ConnectivityTestRow(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            OpticalIcon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
                                 tint = success.content,
-                                modifier = Modifier.size(16.dp),
+                                size = 16.dp,
                             )
                         }
                     }
@@ -692,11 +694,11 @@ private fun ConnectivityTestRow(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            OpticalIcon(
                                 imageVector = Icons.Rounded.PriorityHigh,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(16.dp),
+                                size = 16.dp,
                             )
                         }
                     }

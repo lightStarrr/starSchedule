@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
@@ -161,7 +162,8 @@ private fun WallpaperPreviewScreen(
                     titleContentColor = foregroundColors.topBarTitle,
                     actions = {
                         if (ready != null) {
-                            Button(
+                            AppButton(
+                                text = stringResource(R.string.timetable_settings_apply),
                                 onClick = {
                                     onApply(
                                         if (ready.blurEnabled) {
@@ -181,9 +183,7 @@ private fun WallpaperPreviewScreen(
                                 shapes = ButtonDefaults.shapes(
                                     shape = RoundedCornerShape(50),
                                 ),
-                            ) {
-                                Text(stringResource(R.string.timetable_settings_apply))
-                            }
+                            )
                         }
                     },
                 )

@@ -2,7 +2,6 @@ package com.star.schedule.feature.update.presentation
 
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.feature.settings.presentation.StartupHintUiState
 import com.star.schedule.feature.update.domain.UpdateRelease
 
@@ -58,14 +58,16 @@ internal fun StartupUpdatePrompt(
             Text(stringResource(R.string.update_prompt_message, release.versionName))
         },
         confirmButton = {
-            TextButton(onClick = onViewUpdate) {
-                Text(stringResource(R.string.update_prompt_view))
-            }
+            AppTextButton(
+                text = stringResource(R.string.update_prompt_view),
+                onClick = onViewUpdate,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.update_prompt_later))
-            }
+            AppTextButton(
+                text = stringResource(R.string.update_prompt_later),
+                onClick = onDismiss,
+            )
         },
     )
 }

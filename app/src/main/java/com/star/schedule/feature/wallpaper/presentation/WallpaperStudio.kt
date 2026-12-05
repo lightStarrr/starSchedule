@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicLightColorScheme
@@ -32,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.feature.emoji.domain.EMOJI_LAYOUT_SEED
 import com.star.schedule.feature.emoji.domain.EmojiPattern
 import com.star.schedule.feature.emoji.domain.EmojiWallpaperSpec
@@ -79,11 +79,11 @@ internal fun WallpaperStudio(
                         .background(Color(colors.backgroundArgb)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.Rounded.EmojiEmotions,
                         contentDescription = null,
                         tint = Color(colors.emojiArgb),
-                        modifier = Modifier.size(48.dp),
+                        size = 48.dp,
                     )
                 }
             }

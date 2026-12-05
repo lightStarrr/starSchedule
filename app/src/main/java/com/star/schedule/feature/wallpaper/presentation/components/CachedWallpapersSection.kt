@@ -36,6 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalLabel
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.feature.wallpaper.domain.CachedWallpaper
 import com.star.schedule.feature.wallpaper.domain.RecentWallpaper
 import com.star.schedule.feature.wallpaper.domain.formatSolidColorHex
@@ -72,24 +75,18 @@ internal fun CachedWallpapersSection(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Row(
+                OpticalLabel(
+                    text = stringResource(R.string.wallpaper_cached_empty),
+                    leadingIcon = Icons.Rounded.PhotoLibrary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconScale = OpticalIconScale.Large,
+                    baseGap = 12.dp,
+                    maxLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = stringResource(R.string.wallpaper_cached_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                )
             }
         } else {
             val previewViewport = LocalWindowInfo.current.containerSize
@@ -209,12 +206,12 @@ private fun CachedWallpaperTile(
                             .size(28.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
+                            OpticalIcon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(
                                     R.string.wallpaper_cached_delete_description,
                                 ),
-                                modifier = Modifier.size(16.dp),
+                                size = 16.dp,
                             )
                         }
                     }

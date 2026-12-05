@@ -43,6 +43,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalLabel
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.feature.wallpaper.presentation.WallpaperPreviewViewModel
 import kotlin.math.roundToInt
 
@@ -149,21 +153,24 @@ internal fun WallpaperEffectsIsland(
 
 @Composable
 private fun EffectsPillContent() {
-    Row(
+    val pillPadding = OpticalButtonDefaults.contentPadding(
+        baseHorizontal = 24.dp,
+        vertical = 0.dp,
+        leadingIcon = Icons.Rounded.AutoAwesome,
+        textStyle = MaterialTheme.typography.labelLarge,
+        iconScale = OpticalIconScale.Large,
+    )
+    Box(
         modifier = Modifier
             .height(PillHeight)
-            .padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(pillPadding),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.AutoAwesome,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
+        OpticalLabel(
             text = stringResource(R.string.wallpaper_effects),
+            leadingIcon = Icons.Rounded.AutoAwesome,
             style = MaterialTheme.typography.labelLarge,
+            iconScale = OpticalIconScale.Large,
         )
     }
 }
@@ -195,7 +202,7 @@ private fun EffectsIslandContent(
             )
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onCollapse) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = stringResource(R.string.wallpaper_effects_collapse),
                 )

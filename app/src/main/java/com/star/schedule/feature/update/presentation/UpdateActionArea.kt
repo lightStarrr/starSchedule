@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.rememberIconOpticalMetrics
 import com.star.schedule.feature.update.domain.UpdateDownloadState
 import com.star.schedule.feature.update.domain.UpdateRelease
 
@@ -26,11 +27,13 @@ internal fun UpdateActionArea(
     val checking = state.isChecking || state.isRestoringDownloads
     var leftCircle: UpdateCircleAction? = null
     var rightCircle: UpdateCircleAction? = null
+    val closeMetrics = rememberIconOpticalMetrics(Icons.Rounded.Close)
     val cancelCircle = UpdateCircleAction(
         icon = rememberVectorPainter(Icons.Rounded.Close),
         contentDescription = stringResource(R.string.update_cancel),
         enabled = true,
         onClick = onCancelDownload,
+        metrics = closeMetrics,
     )
     val pill: UpdatePillContent = when (downloadState) {
         is UpdateDownloadState.Starting -> {

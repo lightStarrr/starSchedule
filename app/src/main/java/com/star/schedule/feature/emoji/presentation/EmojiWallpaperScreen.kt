@@ -98,7 +98,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppFilledTonalButton
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalLabel
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.emoji.domain.EmojiPattern
 import com.star.schedule.feature.emoji.domain.EmojiWallpaperColors
@@ -255,7 +261,8 @@ private fun EmojiWallpaperScreen(
                     containerColor = Color.Transparent,
                     actions = {
                         if (ready != null) {
-                            Button(
+                            AppButton(
+                                text = stringResource(R.string.emoji_wallpaper_done),
                                 onClick = {
                                     onPreview()
                                 },
@@ -263,9 +270,7 @@ private fun EmojiWallpaperScreen(
                                 shapes = ButtonDefaults.shapes(
                                     shape = RoundedCornerShape(50),
                                 ),
-                            ) {
-                                Text(stringResource(R.string.emoji_wallpaper_done))
-                            }
+                            )
                         }
                     },
                 )
@@ -367,15 +372,11 @@ private fun BottomEditor(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    FilledTonalButton(onClick = onLucky) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lightbulb,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.emoji_wallpaper_lucky))
-                    }
+                    AppFilledTonalButton(
+                        text = stringResource(R.string.emoji_wallpaper_lucky),
+                        onClick = onLucky,
+                        leadingIcon = Icons.Rounded.Lightbulb,
+                    )
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(28.dp),
@@ -430,6 +431,12 @@ private fun EditorTabRow(
                     tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
+                contentPadding = OpticalButtonDefaults.connectedButtonContentPadding(
+                    index = index,
+                    count = tabs.size,
+                    baseHorizontal = 12.dp,
+                    vertical = 0.dp,
+                ),
                 modifier = Modifier.weight(1f),
                 colors = ToggleButtonDefaults.colors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -438,7 +445,7 @@ private fun EditorTabRow(
                     checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 ),
             ) {
-                Text(
+                OpticalLabel(
                     text = stringResource(
                         when (item) {
                             EmojiEditorTab.EMOJI -> R.string.emoji_wallpaper_tab_emoji
@@ -493,9 +500,10 @@ private fun EmojiTabContent(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton(onClick = onEdit) {
-            Text(stringResource(R.string.emoji_wallpaper_edit_emoji))
-        }
+        AppTextButton(
+            text = stringResource(R.string.emoji_wallpaper_edit_emoji),
+            onClick = onEdit,
+        )
     }
 }
 
@@ -553,7 +561,7 @@ internal fun PatternTabContent(
                 onClick = { onScaleChange(ready.scale - 1f / 24f) },
                 enabled = ready.scale > 0f,
             ) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.Remove,
                     contentDescription = stringResource(
                         R.string.emoji_wallpaper_scale_decrease,
@@ -569,7 +577,7 @@ internal fun PatternTabContent(
                 onClick = { onScaleChange(ready.scale + 1f / 24f) },
                 enabled = ready.scale < 1f,
             ) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = stringResource(
                         R.string.emoji_wallpaper_scale_increase,
@@ -733,13 +741,13 @@ private fun ColorTabContent(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.SentimentSatisfied,
                     contentDescription = stringResource(
                         R.string.emoji_wallpaper_color_option, index + 1,
                     ),
                     tint = Color(colors.emojiArgb),
-                    modifier = Modifier.size(22.dp),
+                    size = 22.dp,
                 )
             }
         }

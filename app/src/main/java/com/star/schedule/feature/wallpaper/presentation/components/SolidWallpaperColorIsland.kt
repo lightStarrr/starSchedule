@@ -70,6 +70,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTag
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalLabelLayout
+import com.star.schedule.core.designsystem.optical.IconOpticalMetrics
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.wallpaper.domain.SolidColorHsv
 import com.star.schedule.feature.wallpaper.domain.formatSolidColorHex
@@ -249,24 +254,39 @@ internal fun SolidWallpaperColorIsland(
 
 @Composable
 private fun SolidColorPillContent(selectedArgb: Int) {
-    Row(
+    val pillPadding = OpticalButtonDefaults.contentPaddingFromMetrics(
+        baseStart = 24.dp,
+        baseEnd = 24.dp,
+        vertical = 0.dp,
+        leadingIconSize = 20.dp,
+        leadingMetrics = IconOpticalMetrics.FullBleed,
+    )
+    Box(
         modifier = Modifier
             .height(PalettePillHeight)
-            .padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(pillPadding),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(Color(selectedArgb))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(R.string.wallpaper_solid_palette),
-            style = MaterialTheme.typography.labelLarge,
-        )
+        OpticalLabelLayout(
+            referenceFontSize = MaterialTheme.typography.labelLarge.fontSize,
+            leadingMetrics = IconOpticalMetrics.FullBleed,
+            baseGap = 10.dp,
+            singleLineOpticalCenter = true,
+            leadingContent = {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color(selectedArgb))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                )
+            },
+        ) {
+            Text(
+                text = stringResource(R.string.wallpaper_solid_palette),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }
 
@@ -308,22 +328,20 @@ private fun SolidColorPaletteCardContent(
                 text = stringResource(R.string.wallpaper_solid_palette),
                 style = MaterialTheme.typography.titleMedium,
             )
-            Surface(
+            AppTag(
+                text = hexText,
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ) {
-                Text(
-                    text = hexText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                textStyle = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                baseHorizontalPadding = 10.dp,
+                verticalPadding = 4.dp,
+            )
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onCollapse) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = stringResource(R.string.wallpaper_effects_collapse),
                 )

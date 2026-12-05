@@ -42,6 +42,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppFilledTonalButton
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
 import com.star.schedule.platform.crash.CrashReport
 
@@ -68,9 +71,11 @@ fun CrashScreen(
                 title = stringResource(R.string.crash_screen_title),
                 onBack = onClose,
                 actions = {
-                    TextButton(onClick = onCopy, enabled = report != null) {
-                        Text(stringResource(R.string.crash_action_copy))
-                    }
+                    AppTextButton(
+                        text = stringResource(R.string.crash_action_copy),
+                        onClick = onCopy,
+                        enabled = report != null,
+                    )
                 },
             )
         },
@@ -83,33 +88,19 @@ fun CrashScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Button(
+                    AppButton(
+                        text = stringResource(R.string.crash_action_copy_trace),
                         onClick = onCopy,
                         enabled = report != null,
-                        shapes = ButtonDefaults.shapes(),
+                        leadingIcon = Icons.Rounded.ContentCopy,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.crash_action_copy_trace))
-                    }
-                    FilledTonalButton(
+                    )
+                    AppFilledTonalButton(
+                        text = stringResource(R.string.crash_action_restart),
                         onClick = onRestart,
-                        shapes = ButtonDefaults.shapes(),
+                        leadingIcon = Icons.Rounded.Refresh,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.crash_action_restart))
-                    }
+                    )
                 }
             }
         },

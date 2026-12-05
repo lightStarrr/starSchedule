@@ -26,6 +26,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalLabelLayout
+import com.star.schedule.core.designsystem.optical.IconOpticalMetrics
 
 @Composable
 fun StartupHintRoute(viewModel: StartupHintViewModel) {
@@ -76,7 +80,14 @@ internal fun StartupHintDialog(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Row(
+                    val togglePadding = OpticalButtonDefaults.contentPaddingFromMetrics(
+                        baseStart = 12.dp,
+                        baseEnd = 12.dp,
+                        vertical = 0.dp,
+                        leadingIconSize = 20.dp,
+                        leadingMetrics = IconOpticalMetrics.Balanced,
+                    )
+                    Box(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .clip(CircleShape)
@@ -87,24 +98,35 @@ internal fun StartupHintDialog(
                                 onValueChange = onDoNotShowAgainChange,
                             )
                             // 放在 toggleable 之后，波纹会把这段留白也包进去，
-                            // 复选框和文字就不会贴着胶囊边缘。
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            // 复选框侧做非对称内缩补偿，与胶囊右侧文字留白保持均衡。
+                            .padding(togglePadding),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        Checkbox(
-                            checked = state.doNotShowAgain,
-                            onCheckedChange = null,
-                            enabled = !state.isSaving,
-                        )
-                        Text(
-                            text = stringResource(R.string.startup_hint_do_not_show_again),
-                            modifier = Modifier.padding(start = 12.dp),
-                        )
+                        OpticalLabelLayout(
+                            referenceFontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                            leadingMetrics = IconOpticalMetrics.Balanced,
+                            baseGap = 10.dp,
+                            singleLineOpticalCenter = true,
+                            leadingContent = {
+                                Checkbox(
+                                    checked = state.doNotShowAgain,
+                                    onCheckedChange = null,
+                                    enabled = !state.isSaving,
+                                )
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.startup_hint_do_not_show_again),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
-                TextButton(onClick = onConfirm, enabled = !state.isSaving) {
-                    Text(stringResource(R.string.action_close))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.action_close),
+                    onClick = onConfirm,
+                    enabled = !state.isSaving,
+                )
             }
         },
     )

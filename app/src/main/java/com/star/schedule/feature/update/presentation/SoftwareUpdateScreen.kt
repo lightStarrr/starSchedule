@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.CountdownSnackbar
 import com.star.schedule.core.designsystem.component.MESSAGE_SNACKBAR_TIMEOUT_MILLIS
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
@@ -161,14 +162,16 @@ internal fun SoftwareUpdateScreen(
             title = { Text(stringResource(R.string.update_install_permission_title)) },
             text = { Text(stringResource(R.string.update_install_permission_message)) },
             confirmButton = {
-                TextButton(onClick = onConfirmInstallPermission) {
-                    Text(stringResource(R.string.update_install_permission_confirm))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.update_install_permission_confirm),
+                    onClick = onConfirmInstallPermission,
+                )
             },
             dismissButton = {
-                TextButton(onClick = onDismissInstallPermission) {
-                    Text(stringResource(R.string.update_prompt_later))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.update_prompt_later),
+                    onClick = onDismissInstallPermission,
+                )
             },
         )
     }

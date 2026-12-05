@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.star.schedule.BuildConfig
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalIconSlot
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.component.nestedCornerRadius
@@ -145,14 +147,14 @@ private fun AboutScreen(
                             supporting = versionText,
                             shapeIndex = 0,
                             shapeCount = 2,
-                            leading = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                            leading = { OpticalIconSlot(Icons.Rounded.Info) },
                         )
                         SettingsListItem(
                             title = stringResource(R.string.about_build_title),
                             supporting = buildText,
                             shapeIndex = 1,
                             shapeCount = 2,
-                            leading = { Icon(Icons.Rounded.Build, contentDescription = null) },
+                            leading = { OpticalIconSlot(Icons.Rounded.Build) },
                         )
                     }
                 }
@@ -213,7 +215,7 @@ private fun AboutScreen(
                             onClick = { onOpenLink(githubUrl) },
                             shapeIndex = 0,
                             shapeCount = 2,
-                            leading = { Icon(Icons.Rounded.Code, contentDescription = null) },
+                            leading = { OpticalIconSlot(Icons.Rounded.Code) },
                         )
                         SettingsActionItem(
                             title = stringResource(R.string.qq_group_title),
@@ -221,7 +223,7 @@ private fun AboutScreen(
                             onClick = { onOpenLink(qqGroupUrl) },
                             shapeIndex = 1,
                             shapeCount = 2,
-                            leading = { Icon(Icons.Rounded.Group, contentDescription = null) },
+                            leading = { OpticalIconSlot(Icons.Rounded.Group) },
                         )
                     }
                 }
@@ -326,11 +328,11 @@ private fun AboutBrandHeader() {
                 .clip(cookie)
                 .background(container),
         )
-        Icon(
+        OpticalIcon(
             painter = painterResource(R.drawable.ic_logo),
             contentDescription = stringResource(R.string.app_name),
             tint = content,
-            modifier = Modifier.size(BRAND_LOGO_SIZE),
+            size = BRAND_LOGO_SIZE,
         )
     }
 }

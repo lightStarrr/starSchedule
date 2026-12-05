@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 
 /**
  * 设置页共用的列表组件。
@@ -184,9 +184,10 @@ internal fun SettingsQuotaItem(
                 }
                 Text(supporting)
                 if (onRetry != null) {
-                    TextButton(onClick = onRetry) {
-                        Text(stringResource(R.string.ai_usage_retry))
-                    }
+                    AppTextButton(
+                        text = stringResource(R.string.ai_usage_retry),
+                        onClick = onRetry,
+                    )
                 }
             }
         },

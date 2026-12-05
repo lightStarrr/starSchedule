@@ -40,7 +40,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppFilledTonalButton
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.feature.datasource.domain.OptionalResourceState
 import com.star.schedule.feature.emoji.presentation.WallpaperViewModel
@@ -147,14 +150,14 @@ fun WallpaperScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(24.dp))
-            FilledTonalButton(
+            AppFilledTonalButton(
+                text = stringResource(R.string.wallpaper_pick_photo),
                 onClick = onPickPhoto,
+                leadingIcon = Icons.Rounded.PhotoLibrary,
+                iconScale = OpticalIconScale.Large,
+                baseHorizontalPadding = 24.dp,
                 modifier = Modifier.height(56.dp),
-            ) {
-                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null)
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(stringResource(R.string.wallpaper_pick_photo))
-            }
+            )
             Spacer(Modifier.height(24.dp))
             WallpaperStudio(
                 emojiFontInstalled = emojiFontState is OptionalResourceState.Installed,
@@ -242,17 +245,18 @@ private fun EmojiFontDialog(
         },
         confirmButton = {
             when (state) {
-                is OptionalResourceState.Downloading -> TextButton(
+                is OptionalResourceState.Downloading -> AppTextButton(
+                    text = stringResource(R.string.action_cancel),
                     onClick = onCancelDownload,
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-                is OptionalResourceState.Failed -> TextButton(onClick = onDownload) {
-                    Text(stringResource(R.string.action_retry))
-                }
-                else -> TextButton(onClick = onDownload) {
-                    Text(stringResource(R.string.action_download))
-                }
+                )
+                is OptionalResourceState.Failed -> AppTextButton(
+                    text = stringResource(R.string.action_retry),
+                    onClick = onDownload,
+                )
+                else -> AppTextButton(
+                    text = stringResource(R.string.action_download),
+                    onClick = onDownload,
+                )
             }
         },
         // 下载中只有一个「取消」（中止下载）；其余状态是「取消」关掉对话框。
@@ -260,9 +264,10 @@ private fun EmojiFontDialog(
             null
         } else {
             {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = onDismiss,
+                )
             }
         },
     )

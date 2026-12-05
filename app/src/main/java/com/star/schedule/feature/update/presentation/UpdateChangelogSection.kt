@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,6 +16,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalLabelLayout
+import com.star.schedule.core.designsystem.optical.IconOpticalMetrics
 import com.star.schedule.feature.update.domain.UpdateRelease
 
 @Composable
@@ -93,18 +94,24 @@ private fun UpdateChangelogGroup(
             color = MaterialTheme.colorScheme.primary,
         )
         entries.forEach { entry ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 10.dp)
-                        .size(4.dp)
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
-                )
+            OpticalLabelLayout(
+                modifier = Modifier.fillMaxWidth(),
+                referenceFontSize = MaterialTheme.typography.bodyLarge.fontSize,
+                leadingMetrics = IconOpticalMetrics.FullBleed,
+                baseGap = 10.dp,
+                leadingContent = {
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+                    )
+                },
+            ) {
                 Text(
                     text = entry,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

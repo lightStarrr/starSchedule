@@ -46,14 +46,18 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.lerp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.star.schedule.core.designsystem.component.RollingText
+import com.star.schedule.core.designsystem.optical.IconOpticalMetrics
+import com.star.schedule.core.designsystem.optical.OpticalAlignmentCalculator
 import kotlin.math.roundToInt
 
 internal sealed interface UpdatePillContent {
@@ -74,6 +78,7 @@ internal data class UpdateCircleAction(
     val contentDescription: String,
     val enabled: Boolean,
     val onClick: () -> Unit,
+    val metrics: IconOpticalMetrics = IconOpticalMetrics.Balanced,
 )
 
 private class LastCircleAction {
@@ -251,7 +256,12 @@ internal fun UpdateMetaballActions(
                 val alpha = pL.value.coerceIn(0f, 1f)
                 if (alpha > 0f) {
                     val icon = METABALL_ICON_SIZE.toPx()
-                    translate(leftCx - icon / 2f, centerY - icon / 2f) {
+                    val (dx, dy) = OpticalAlignmentCalculator.resolveStandaloneOpticalOffsetPx(
+                        iconSizePx = icon,
+                        metrics = drawnLeft.metrics,
+                        isRtl = layoutDirection == LayoutDirection.Rtl,
+                    )
+                    translate(leftCx - icon / 2f + dx, centerY - icon / 2f + dy) {
                         with(drawnLeft.icon) {
                             draw(
                                 size = Size(icon, icon),
@@ -291,7 +301,12 @@ internal fun UpdateMetaballActions(
                 val alpha = pR.value.coerceIn(0f, 1f)
                 if (alpha > 0f) {
                     val icon = METABALL_ICON_SIZE.toPx()
-                    translate(rightCx - icon / 2f, centerY - icon / 2f) {
+                    val (dx, dy) = OpticalAlignmentCalculator.resolveStandaloneOpticalOffsetPx(
+                        iconSizePx = icon,
+                        metrics = drawnRight.metrics,
+                        isRtl = layoutDirection == LayoutDirection.Rtl,
+                    )
+                    translate(rightCx - icon / 2f + dx, centerY - icon / 2f + dy) {
                         with(drawnRight.icon) {
                             draw(
                                 size = Size(icon, icon),

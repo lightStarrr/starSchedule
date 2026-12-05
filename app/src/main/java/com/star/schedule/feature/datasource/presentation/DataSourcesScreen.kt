@@ -45,9 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
 import com.star.schedule.core.designsystem.component.AppMenu
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.MenuEntry
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalIconSlot
+import com.star.schedule.core.designsystem.component.OpticalLabel
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.feature.datasource.domain.OptionalResourceState
 import com.star.schedule.feature.datasource.domain.RefreshInterval
@@ -122,19 +127,19 @@ private fun DataSourcesScreen(
                     onClick = { intervalMenuExpanded = true },
                     shapeIndex = 0,
                     shapeCount = 1,
-                    leading = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
+                    leading = { OpticalIconSlot(Icons.Rounded.Schedule) },
                     trailing = {
                         // 菜单以下拉图标为锚点，图标与菜单同一层；
                         // 图标本身不接点击，展开由整行 onClick 触发
                         Box {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = intervalLabel(state.interval),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Icon(Icons.Rounded.UnfoldMore, contentDescription = null)
-                            }
+                            OpticalLabel(
+                                text = intervalLabel(state.interval),
+                                trailingIcon = Icons.Rounded.UnfoldMore,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconScale = OpticalIconScale.Large,
+                                baseGap = 4.dp,
+                            )
                             RefreshIntervalMenu(
                                 expanded = intervalMenuExpanded,
                                 current = state.interval,
@@ -157,7 +162,7 @@ private fun DataSourcesScreen(
                         enabled = !item.refreshing,
                         shapeIndex = index,
                         shapeCount = state.sources.size,
-                        leading = { Icon(sourceIcon(item.id), contentDescription = null) },
+                        leading = { OpticalIconSlot(sourceIcon(item.id)) },
                         trailing = {
                             if (item.refreshing) {
                                 CircularProgressIndicator(
@@ -166,8 +171,8 @@ private fun DataSourcesScreen(
                                 )
                             } else {
                                 // 图标不单独接点击，刷新由整行 onClick 触发（与服务商选择一致）
-                                Icon(
-                                    Icons.Rounded.Refresh,
+                                OpticalIcon(
+                                    imageVector = Icons.Rounded.Refresh,
                                     contentDescription = stringResource(
                                         R.string.datasource_refresh_action,
                                     ),
@@ -201,7 +206,7 @@ private fun DataSourcesScreen(
                             shapeIndex = index,
                             shapeCount = state.resources.size,
                             leading = {
-                                Icon(Icons.Rounded.EmojiEmotions, contentDescription = null)
+                                OpticalIconSlot(Icons.Rounded.EmojiEmotions)
                             },
                             trailing = { ResourceTrailing(item.state) },
                         )
@@ -237,19 +242,19 @@ private fun DataSourcesScreen(
             },
             text = { Text(stringResource(R.string.datasource_resource_delete_message)) },
             confirmButton = {
-                TextButton(
+                AppTextButton(
+                    text = stringResource(R.string.action_delete),
                     onClick = {
                         onDeleteResource(id)
                         deleteConfirmId = null
                     },
-                ) {
-                    Text(stringResource(R.string.action_delete))
-                }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { deleteConfirmId = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { deleteConfirmId = null },
+                )
             },
         )
     }
@@ -271,13 +276,13 @@ private fun ResourceTrailing(state: OptionalResourceState) {
             strokeWidth = 2.dp,
         )
 
-        is OptionalResourceState.Installed -> Icon(
-            Icons.Rounded.Delete,
+        is OptionalResourceState.Installed -> OpticalIcon(
+            imageVector = Icons.Rounded.Delete,
             contentDescription = stringResource(R.string.action_delete),
         )
 
-        else -> Icon(
-            Icons.Rounded.Download,
+        else -> OpticalIcon(
+            imageVector = Icons.Rounded.Download,
             contentDescription = stringResource(R.string.datasource_resource_download_action),
         )
     }
@@ -434,17 +439,17 @@ private fun CustomIntervalDialog(
             )
         },
         confirmButton = {
-            TextButton(
+            AppTextButton(
+                text = stringResource(R.string.action_confirm),
                 onClick = { validDays?.let(onConfirm) },
                 enabled = validDays != null,
-            ) {
-                Text(stringResource(R.string.action_confirm))
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }

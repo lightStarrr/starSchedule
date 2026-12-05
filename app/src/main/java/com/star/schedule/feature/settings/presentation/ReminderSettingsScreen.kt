@@ -80,7 +80,11 @@ import com.github.skydoves.colorpicker.compose.ColorPickerController
 import com.github.skydoves.colorpicker.compose.HsvColorPicker
 import com.star.schedule.R
 import com.star.schedule.core.designsystem.navigationBarBottomInset
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppTag
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.MainSwitchBar
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.feature.settings.domain.TimetableSummary
@@ -302,7 +306,7 @@ private fun ReminderSettingsScreen(
                                                     contentScale = ContentScale.Crop,
                                                 )
                                             } else {
-                                                Icon(
+                                                OpticalIcon(
                                                     painter = painterResource(R.drawable.ic_logo),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
@@ -310,8 +314,8 @@ private fun ReminderSettingsScreen(
                                             }
                                             if (state.liveCapsuleIconPath != null) {
                                                 IconButton(onClick = onClearLiveIcon) {
-                                                    Icon(
-                                                        Icons.Rounded.Close,
+                                                    OpticalIcon(
+                                                        imageVector = Icons.Rounded.Close,
                                                         contentDescription = stringResource(
                                                             R.string.action_reset_default,
                                                         ),
@@ -420,18 +424,18 @@ private fun ReminderSettingsScreen(
                     controller = colorPickerController,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { showColorPicker = false }) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                    Button(
+                    AppTextButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = { showColorPicker = false },
+                    )
+                    AppButton(
+                        text = stringResource(R.string.action_confirm),
                         onClick = {
                             val colorHex = "#${selectedColor.toArgb().toUInt().toString(16).takeLast(6).uppercase()}"
                             onLiveCapsuleBgColorChange(colorHex)
                             showColorPicker = false
                         },
-                    ) {
-                        Text(stringResource(R.string.action_confirm))
-                    }
+                    )
                 }
             }
         }
@@ -482,17 +486,16 @@ private fun reminderSupportingText(timetable: TimetableSummary?): String = timet
 @Composable
 private fun ColorPreview(color: Color) {
     val contentColor = if (color.luminance() > 0.7f) Color.Black else Color.White
-    Row(
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(color)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Notifications, contentDescription = null, tint = contentColor)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.color_preview_sample), color = contentColor)
-    }
+    AppTag(
+        text = stringResource(R.string.color_preview_sample),
+        leadingIcon = Icons.Rounded.Notifications,
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = color,
+        contentColor = contentColor,
+        textStyle = MaterialTheme.typography.bodyMedium,
+        baseHorizontalPadding = 14.dp,
+        verticalPadding = 8.dp,
+    )
 }
 
 @Composable
@@ -516,7 +519,7 @@ private fun FlymeTemplateOption(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (selected) Icon(Icons.Rounded.Check, contentDescription = null)
+                if (selected) OpticalIcon(Icons.Rounded.Check, contentDescription = null)
             }
             Spacer(Modifier.height(12.dp))
             FlymeTemplatePreview(template, customIcon)

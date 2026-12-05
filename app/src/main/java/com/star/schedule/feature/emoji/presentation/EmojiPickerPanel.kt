@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
+import com.star.schedule.core.designsystem.component.OpticalIcon
 
 @Composable
 internal fun EmojiPickerPanel(
@@ -103,14 +105,15 @@ internal fun EmojiPickerPanel(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = onClearEmojis) {
-                    Text(stringResource(R.string.emoji_wallpaper_clear_all))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.emoji_wallpaper_clear_all),
+                    onClick = onClearEmojis,
+                )
                 IconButton(
                     onClick = onConfirmPicker,
                     enabled = ready.emojis.isNotEmpty(),
                 ) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = stringResource(
                             R.string.emoji_wallpaper_done,
@@ -214,7 +217,7 @@ private fun PickerGroupTab(
     onClick: () -> Unit,
 ) {
     IconButton(onClick = onClick) {
-        Icon(
+        OpticalIcon(
             imageVector = icon,
             contentDescription = description,
             tint = if (selected) {
