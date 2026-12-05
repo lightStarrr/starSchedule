@@ -60,7 +60,7 @@ class NewTimetableActivity : ComponentActivity() {
                 NewTimetableRoute(
                     viewModel = viewModel,
                     onBack = ::finish,
-                    // TODO(功能): 网页导入、文件导入尚未实现，先只提供入口列表。
+                    // TODO(功能): 网页导入尚未实现，先只提供入口列表。
                     onManualCreate = {
                         manualCreateLauncher.launch(
                             Intent(this, ManualCreateTimetableActivity::class.java),
@@ -80,7 +80,6 @@ class NewTimetableActivity : ComponentActivity() {
                             Intent(this, SleepDownImportActivity::class.java),
                         )
                     },
-                    onFileImport = {},
                 )
             }
         }

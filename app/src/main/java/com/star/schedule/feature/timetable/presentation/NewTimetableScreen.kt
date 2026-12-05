@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -45,7 +44,6 @@ fun NewTimetableRoute(
     onImportFromWebsite: () -> Unit,
     onWakeUpImport: () -> Unit,
     onSleepDownImport: () -> Unit,
-    onFileImport: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     NewTimetableScreen(
@@ -56,14 +54,13 @@ fun NewTimetableRoute(
         onImportFromWebsite = onImportFromWebsite,
         onWakeUpImport = onWakeUpImport,
         onSleepDownImport = onSleepDownImport,
-        onFileImport = onFileImport,
     )
 }
 
 /**
  * 新建课表的入口：先定这张课表怎么来，再进入各自的流程。
  *
- * 手动创建是主干，AI 识别与其他导入是两条「把已有课表搬过来」的路。
+ * 手动创建是主干，AI 识别与口令导入是两条「把已有课表搬过来」的路。
  * 三种方式的产物都是同一条 `TimetableEntity`，这里只做一次分流；
  * 名称、开学日期等最终确认交给各流程自己收集，避免在这一层重复出现表单。
  */
@@ -77,7 +74,6 @@ private fun NewTimetableScreen(
     onImportFromWebsite: () -> Unit,
     onWakeUpImport: () -> Unit,
     onSleepDownImport: () -> Unit,
-    onFileImport: () -> Unit,
 ) {
     // 与课表设置、提醒设置保持一致：二级页面用会折叠的大标题，不用紧凑单行标题。
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -160,7 +156,7 @@ private fun NewTimetableScreen(
                     supporting = stringResource(R.string.new_timetable_wakeup_support),
                     onClick = onWakeUpImport,
                     shapeIndex = 0,
-                    shapeCount = 3,
+                    shapeCount = 2,
                     leading = { OpticalIconSlot { WakeUpLogoIcon() } },
                 )
                 SettingsListItem(
@@ -168,7 +164,7 @@ private fun NewTimetableScreen(
                     supporting = stringResource(R.string.new_timetable_sleepdown_support),
                     onClick = onSleepDownImport,
                     shapeIndex = 1,
-                    shapeCount = 3,
+                    shapeCount = 2,
                     leading = {
                         OpticalIconSlot {
                             Image(
@@ -178,14 +174,6 @@ private fun NewTimetableScreen(
                             )
                         }
                     },
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.new_timetable_file_title),
-                    supporting = stringResource(R.string.new_timetable_file_support),
-                    onClick = onFileImport,
-                    shapeIndex = 2,
-                    shapeCount = 3,
-                    leading = { OpticalIconSlot(Icons.Rounded.Description) },
                 )
             }
         }
