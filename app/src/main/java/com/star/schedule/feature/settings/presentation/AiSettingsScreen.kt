@@ -3,6 +3,7 @@ package com.star.schedule.feature.settings.presentation
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,12 +15,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -71,7 +74,9 @@ import com.star.schedule.core.designsystem.component.AppMenu
 import com.star.schedule.core.designsystem.component.MenuEntry
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
+import com.star.schedule.core.designsystem.component.rememberAnimatedSegmentedShapes
 import com.star.schedule.core.designsystem.navigationBarBottomInset
+import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.ai.domain.AiRetryPolicy
 import com.star.schedule.feature.settings.domain.AiModelCatalog
 import com.star.schedule.feature.settings.domain.AiReasoningEffort
@@ -120,6 +125,7 @@ private fun AiSettingsScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navigationBarInset = navigationBarBottomInset()
+    val animationsEnabled = rememberAnimationsEnabled()
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     // 进页面时模型/额度这两行会从「无」变成有数据，那一帧不该播展开动画——只有用户自己改服务商才播
     var userSwitchedProvider by remember { mutableStateOf(false) }
@@ -162,8 +168,9 @@ private fun AiSettingsScreen(
                         topPadding = 0.dp,
                     )
                 }
-                item {
-                    // 额度跟着服务商同进同出，所以这一组只可能是 1 行或 2 行
+                item(key = "ai_provider") {
+                    // 额度跟着服务商同进同出，所以服务商行只可能是 1/1（无云端详情）或 0/2（带额度行）；
+                    // SettingsListItem 内部通过 rememberAnimatedSegmentedShapes 平滑过渡下侧大小圆角。
                     val positions = aiSettingsRows(state.hasCloudDetails)
                         .positions()
                         .associateBy { it.row }
@@ -201,25 +208,30 @@ private fun AiSettingsScreen(
                                 }
                             },
                         )
-                        AnimatedVisibility(
-                            visible = state.hasCloudDetails,
-                            enter = quotaEnter(userSwitchedProvider),
-                            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                        ) {
-                            // 收起动画期间这一行仍在树上，位置直接写死 1/2：
-                            // 用「可见行」查位置会因为查不到而拿不到值
-                            QuotaRow(usage = usage, shapeIndex = 1, shapeCount = 2, onRetry = onRefreshUsage)
-                        }
                     }
                 }
-                item {
-                    // 模型是独立分组：它属于「选哪个模型」而不是「用哪个服务商」
+                item(key = "ai_cloud_details") {
+                    // 额度行与模型分组放进同一个 AnimatedVisibility(expandFrom = Top)：
+                    // 内部坐标恒定静止在 y = 0，仅底部裁剪线自顶向下揭开，
+                    // 避免上方额度行逐像素取整推挤下方模型分组造成文字横笔画频闪。
                     AnimatedVisibility(
                         visible = state.hasCloudDetails,
-                        enter = quotaEnter(userSwitchedProvider),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                        enter = cloudDetailsEnter(
+                            userSwitchedProvider = userSwitchedProvider,
+                            animationsEnabled = animationsEnabled,
+                        ),
+                        exit = cloudDetailsExit(animationsEnabled = animationsEnabled),
                     ) {
                         Column {
+                            Spacer(Modifier.height(ListItemDefaults.SegmentedGap))
+                            SettingsGroup {
+                                QuotaRow(
+                                    usage = usage,
+                                    shapeIndex = 1,
+                                    shapeCount = 2,
+                                    onRetry = onRefreshUsage,
+                                )
+                            }
                             SettingsSectionTitle(
                                 resId = R.string.ai_section_model,
                                 topPadding = 24.dp,
@@ -714,7 +726,7 @@ private fun ConnectivityTestRow(
         }
     }
 
-    val shapes = ListItemDefaults.segmentedShapes(shapeIndex, shapeCount)
+    val shapes = rememberAnimatedSegmentedShapes(shapeIndex, shapeCount)
     val colors = settingsItemColors()
     // 测试进行中不置灰整行，保留 M3E LoadingIndicator 的品牌色，仅关闭点击防连点。
     if (!rowEnabled || isTesting) {
@@ -853,13 +865,22 @@ private fun ProviderMenu(
 }
 
 /**
- * 云端专属区块的进入动画：进页面直接落位，只有用户自己切服务商时才展开。
+ * 云端专属区块的进入与退出动画：进页面直接落位，只有用户主动切换服务商时才展开，并遵循系统减少动态效果设置。
  */
-private fun quotaEnter(userSwitchedProvider: Boolean): EnterTransition =
-    if (userSwitchedProvider) {
-        expandVertically(expandFrom = Alignment.Top) + fadeIn()
+private fun cloudDetailsEnter(
+    userSwitchedProvider: Boolean,
+    animationsEnabled: Boolean,
+): EnterTransition = if (userSwitchedProvider && animationsEnabled) {
+    expandVertically(expandFrom = Alignment.Top) + fadeIn()
+} else {
+    EnterTransition.None
+}
+
+private fun cloudDetailsExit(animationsEnabled: Boolean): ExitTransition =
+    if (animationsEnabled) {
+        shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
     } else {
-        EnterTransition.None
+        ExitTransition.None
     }
 
 /** 千分位，别让用户数位数。 */
