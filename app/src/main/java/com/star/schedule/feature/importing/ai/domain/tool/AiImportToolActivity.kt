@@ -218,6 +218,7 @@ private fun AiDocumentKind.defaultExtension(): String = when (this) {
     AiDocumentKind.Excel -> "xlsx"
     AiDocumentKind.Csv -> "csv"
     AiDocumentKind.Pdf -> "pdf"
+    AiDocumentKind.Html -> "html"
     AiDocumentKind.Text -> "txt"
     AiDocumentKind.Markdown -> "md"
 }

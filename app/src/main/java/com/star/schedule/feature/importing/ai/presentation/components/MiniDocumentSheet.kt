@@ -254,6 +254,22 @@ private fun documentPalette(
         )
     }
 
+    AiDocumentKind.Html -> if (darkTheme) {
+        DocumentPalette(
+            accent = Color(0xFFFB923C),
+            badgeBg = Color(0xFF7C2D12).copy(alpha = 0.85f),
+            badgeText = Color(0xFFFFEDD5),
+            lineSoft = Color(0xFFFDBA74).copy(alpha = 0.42f),
+        )
+    } else {
+        DocumentPalette(
+            accent = Color(0xFFEA580C),
+            badgeBg = Color(0xFFFFEDD5),
+            badgeText = Color(0xFFC2410C),
+            lineSoft = Color(0xFFF97316).copy(alpha = 0.35f),
+        )
+    }
+
     AiDocumentKind.Text -> DocumentPalette(
         accent = MaterialTheme.colorScheme.secondary,
         badgeBg = MaterialTheme.colorScheme.secondaryContainer,
@@ -378,6 +394,24 @@ private fun DrawScope.drawDocumentGraphic(
             )
             drawBar(barStart, top + 6.5.dp.toPx(), barMaxWidth * 0.94f, stroke, lineSoft)
             drawBar(barStart, top + 10.5.dp.toPx(), barMaxWidth * 0.72f, stroke, lineSoft)
+        }
+
+        AiDocumentKind.Html -> {
+            val bracketH = 5.dp.toPx()
+            val bracketW = 2.6.dp.toPx()
+            val bracketStroke = 1.4.dp.toPx()
+            val midY = top + bracketH / 2f
+            drawLine(accent, Offset(left + bracketW, top), Offset(left, midY), bracketStroke, StrokeCap.Round)
+            drawLine(accent, Offset(left, midY), Offset(left + bracketW, top + bracketH), bracketStroke, StrokeCap.Round)
+            val secondX = left + bracketW + 2.6.dp.toPx()
+            drawLine(accent, Offset(secondX, top), Offset(secondX + bracketW, midY), bracketStroke, StrokeCap.Round)
+            drawLine(accent, Offset(secondX + bracketW, midY), Offset(secondX, top + bracketH), bracketStroke, StrokeCap.Round)
+
+            val rightBarStart = secondX + bracketW + 3.dp.toPx() + barCapHalf
+            val rightBarWidth = (right - rightBarStart - barCapHalf).coerceAtLeast(6f)
+            drawBar(rightBarStart, midY, rightBarWidth, stroke, accent.copy(alpha = 0.8f))
+            drawBar(barStart, top + 8.dp.toPx(), barMaxWidth * 0.92f, stroke, lineSoft)
+            drawBar(barStart, top + 12.2.dp.toPx(), barMaxWidth * 0.70f, stroke, lineSoft)
         }
 
         AiDocumentKind.Text -> {

@@ -462,7 +462,7 @@
     <string name="ai_recognize_add_file">文件</string>
     <string name="ai_recognize_add_file_count">文件 %1$d</string>
     <string name="ai_recognize_remove_file">点击移除文件</string>
-    <string name="ai_recognize_unsupported_file">仅支持 Word、Excel、CSV、PDF、TXT、MD 文件</string>
+    <string name="ai_recognize_unsupported_file">仅支持 Word、Excel、CSV、PDF、HTML、TXT、MD 文件</string>
     <string name="ai_recognize_attachment_limit">最多只能添加 %1$d 个图片或文件</string>
     <string name="ai_recognize_continue">继续</string>
     <string name="ai_recognize_floating_photo">已添加的照片</string>

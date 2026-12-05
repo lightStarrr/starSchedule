@@ -6,11 +6,12 @@ enum class AiDocumentKind {
     Excel,
     Csv,
     Pdf,
+    Html,
     Text,
     Markdown,
 }
 
-/** 仅放行 Word / Excel / CSV / PDF / TXT / MD 的精确 MIME 类型列表，不包含通配符。 */
+/** 仅放行 Word / Excel / CSV / PDF / HTML / TXT / MD 的精确 MIME 类型列表，不包含通配符。 */
 val AI_SUPPORTED_DOCUMENT_MIME_TYPES: Array<String> = arrayOf(
     "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -20,6 +21,8 @@ val AI_SUPPORTED_DOCUMENT_MIME_TYPES: Array<String> = arrayOf(
     "text/comma-separated-values",
     "application/csv",
     "application/pdf",
+    "text/html",
+    "application/xhtml+xml",
     "text/plain",
     "text/markdown",
     "text/x-markdown",
@@ -32,6 +35,11 @@ private val KNOWN_DOCUMENT_EXTENSIONS = setOf(
     "xlsx",
     "csv",
     "pdf",
+    "html",
+    "htm",
+    "xhtml",
+    "mhtml",
+    "mht",
     "txt",
     "md",
     "markdown",
@@ -54,6 +62,7 @@ fun resolveAiDocumentKind(
             "xls", "xlsx" -> AiDocumentKind.Excel
             "csv" -> AiDocumentKind.Csv
             "pdf" -> AiDocumentKind.Pdf
+            "html", "htm", "xhtml", "mhtml", "mht" -> AiDocumentKind.Html
             "txt" -> AiDocumentKind.Text
             "md", "markdown" -> AiDocumentKind.Markdown
             else -> null
@@ -72,6 +81,7 @@ fun resolveAiDocumentKind(
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         -> AiDocumentKind.Word
 
+        "vnd.ms-excel",
         "application/vnd.ms-excel",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         -> AiDocumentKind.Excel
@@ -82,6 +92,7 @@ fun resolveAiDocumentKind(
         -> AiDocumentKind.Csv
 
         "application/pdf" -> AiDocumentKind.Pdf
+        "text/html", "application/xhtml+xml" -> AiDocumentKind.Html
         "text/plain" -> AiDocumentKind.Text
         "text/markdown", "text/x-markdown" -> AiDocumentKind.Markdown
         else -> null
@@ -99,6 +110,7 @@ fun resolveAiDocumentBadge(
         AiDocumentKind.Excel -> if (extension == "xls") "XLS" else "XLSX"
         AiDocumentKind.Csv -> "CSV"
         AiDocumentKind.Pdf -> "PDF"
+        AiDocumentKind.Html -> "HTML"
         AiDocumentKind.Text -> "TXT"
         AiDocumentKind.Markdown -> "MD"
     }

@@ -59,7 +59,8 @@ object AiDocumentParser {
             looksLikeMhtml(trimmedPrefix) -> LegacyWordTextParser.parseMhtml(bytes)
             looksLikeWord2003Xml(trimmedPrefix) -> DocxDocumentParser.parseWord2003Xml(bytes)
             looksLikeSpreadsheetXml(trimmedPrefix) -> HtmlAndSpreadsheetXmlParser.parseSpreadsheetXml(bytes)
-            looksLikeHtml(trimmedPrefix) -> HtmlAndSpreadsheetXmlParser.parseHtml(decoded)
+            looksLikeHtml(trimmedPrefix) || hintedKind == AiDocumentKind.Html ->
+                HtmlAndSpreadsheetXmlParser.parseHtml(decoded)
             hintedKind == AiDocumentKind.Csv -> PlainTextAndCsvParser.parseCsv(bytes)
             hintedKind == AiDocumentKind.Excel -> {
                 if (looksLikeCsv(decoded)) {

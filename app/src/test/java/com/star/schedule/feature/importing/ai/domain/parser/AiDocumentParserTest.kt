@@ -64,6 +64,12 @@ class AiDocumentParserTest {
         assertTrue(!content.contains("ignored"))
         assertTrue(content.contains("""<td rowspan="2">高等数学"""))
         assertTrue(content.contains("<td>体育</td>"))
+
+        val fragmentHtml = "<div><table><tr><th>周一</th></tr><tr><td>离散数学 1-16周</td></tr></table></div>"
+            .toByteArray(Charsets.UTF_8)
+        val htmlKindResult = AiDocumentParser.parse(fragmentHtml, "fragment.html", AiDocumentKind.Html)
+            as DocumentParseResult.Success
+        assertTrue(htmlKindResult.document.sections.single().content.contains("<td>离散数学 1-16周</td>"))
     }
 
     @Test

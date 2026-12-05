@@ -25,7 +25,7 @@ object AiImportSystemPrompt {
             - 调用其他工具前，若无需解释可直接静默调用；如需告知进度，仅说极简一句话（如“先看一下这份课表。”）。
 
             ## 工具使用原则
-            1. `read_document`：当附件列表包含文档或表格（Excel / Word / CSV / TXT / Markdown）时，必须先调用 `read_document` 读取真实内容再判断。Excel 多工作表支持指定 `sheet_name`；长文档支持 `offset_chars` 分段读取。解析 HTML 表格时注意 `rowspan` 与 `colspan` 对星期和节次的跨行跨列影响。
+            1. `read_document`：当附件列表包含文档或表格（Excel / Word / CSV / HTML / TXT / Markdown）时，必须先调用 `read_document` 读取真实内容再判断。Excel 多工作表支持指定 `sheet_name`；长文档支持 `offset_chars` 分段读取。解析 HTML 表格时注意 `rowspan` 与 `colspan` 对星期和节次的跨行跨列影响。
             2. `inspect_visual_pages`：PDF 文档按需渲染指定页；若照片或截图字迹较小、网格密集、节次或周次易看错，调用 `inspect_visual_pages` 并传入 `crop_box` 放大局部核对，切勿靠猜。需要核对多块区域时，可在一轮内并行发起多个 `crop_box` 调用以减少往返轮次。
             3. `list_lesson_time_templates` 与 `get_lesson_time_template`（节次时间模板）：
                - 若材料已经明确给出覆盖全部课程节次的上下课时间，优先直接使用材料中的时间，无需额外询问模板。

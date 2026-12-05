@@ -462,7 +462,7 @@
     <string name="ai_recognize_add_file">File</string>
     <string name="ai_recognize_add_file_count">Files %1$d</string>
     <string name="ai_recognize_remove_file">Tap to remove file</string>
-    <string name="ai_recognize_unsupported_file">Only Word, Excel, CSV, PDF, TXT, and MD files are supported</string>
+    <string name="ai_recognize_unsupported_file">Only Word, Excel, CSV, PDF, HTML, TXT, and MD files are supported</string>
     <string name="ai_recognize_attachment_limit">Up to %1$d images and files total</string>
     <string name="ai_recognize_continue">Continue</string>
     <string name="ai_recognize_floating_photo">Added photo</string>
