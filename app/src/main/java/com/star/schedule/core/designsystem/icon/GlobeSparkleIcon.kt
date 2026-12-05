@@ -69,6 +69,7 @@ fun GlobeSparkleIcon(
                 color = background,
                 style = Stroke(width = SparkleGap.toPx() * 2),
             )
+            drawPath(path = scaled, color = background)
             drawPath(path = scaled, color = sparkleTint)
         }
     }

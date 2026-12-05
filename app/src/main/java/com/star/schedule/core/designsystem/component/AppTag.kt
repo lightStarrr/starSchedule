@@ -67,6 +67,25 @@ fun AppTag(
         startCornerRoundness = cornerRoundness,
         endCornerRoundness = cornerRoundness,
     )
+    val interactiveDisabled = onClick != null && !enabled
+    val resolvedContainerColor = when {
+        !interactiveDisabled -> containerColor
+        containerColor == Color.Transparent -> Color.Transparent
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    }
+    val resolvedContentColor = if (interactiveDisabled) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    } else {
+        contentColor
+    }
+    val resolvedBorder = if (interactiveDisabled) {
+        border?.let {
+            BorderStroke(it.width, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+        }
+    } else {
+        border
+    }
+
     val content: @Composable () -> Unit = {
         Box(
             modifier = Modifier
@@ -80,7 +99,7 @@ fun AppTag(
                 trailingIcon = trailingIcon,
                 style = textStyle,
                 fontWeight = fontWeight,
-                color = contentColor,
+                color = resolvedContentColor,
                 iconScale = iconScale,
                 iconSizeOverride = iconSizeOverride,
                 maxLines = maxLines,
@@ -95,9 +114,9 @@ fun AppTag(
             enabled = enabled,
             modifier = modifier,
             shape = shape,
-            color = containerColor,
-            contentColor = contentColor,
-            border = border,
+            color = resolvedContainerColor,
+            contentColor = resolvedContentColor,
+            border = resolvedBorder,
             content = content,
         )
     } else {
@@ -162,14 +181,32 @@ fun AppSelectableChip(
         endCornerRoundness = 1f,
     )
 
+    val resolvedContainerColor = when {
+        enabled -> containerColor
+        containerColor == Color.Transparent -> Color.Transparent
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    }
+    val resolvedContentColor = if (enabled) {
+        contentColor
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    val resolvedBorder = if (enabled) {
+        border
+    } else {
+        border?.let {
+            BorderStroke(it.width, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+        }
+    }
+
     Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
         shape = shape,
-        color = containerColor,
-        contentColor = contentColor,
-        border = border,
+        color = resolvedContainerColor,
+        contentColor = resolvedContentColor,
+        border = resolvedBorder,
     ) {
         Box(
             modifier = Modifier.padding(padding),
@@ -180,7 +217,7 @@ fun AppSelectableChip(
                 leadingIcon = selectedIcon,
                 leadingProgress = selectionProgress,
                 style = textStyle,
-                color = contentColor,
+                color = resolvedContentColor,
                 iconScale = iconScale,
                 iconSizeOverride = iconSizeOverride,
                 maxLines = maxLines,

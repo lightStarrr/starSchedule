@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -42,15 +41,15 @@ fun MainSwitchBar(
     enabled: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
-    val containerColor = if (checked) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+    val containerColor = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+        checked -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val contentColor = if (checked) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val contentColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        checked -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Row(
@@ -58,7 +57,6 @@ fun MainSwitchBar(
             .fillMaxWidth()
             .heightIn(min = SwitchBarMinHeight)
             .clip(SwitchBarShape)
-            .alpha(if (enabled) 1f else 0.38f)
             .background(containerColor)
             .toggleable(
                 value = checked,
@@ -90,9 +88,9 @@ fun MainSwitchBar(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
+            colors = AppSwitchDefaults.colors(containerColor = containerColor),
             // 整条已经带有开关语义，这里清空子节点，避免同一个开关被朗读两次。
             modifier = Modifier.clearAndSetSemantics { },
-            // 用 M3 默认配色，和列表项里的开关保持完全一致，不再单独定制轨道颜色。
         )
     }
 }
