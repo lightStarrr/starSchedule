@@ -14,7 +14,6 @@ import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
 import com.star.schedule.core.database.entity.LessonTimeEntity
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.model.ScheduledCourse
 
 internal enum class TimetableEmptyState {
@@ -97,10 +97,10 @@ internal fun EmptyTimetableState(
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            OpticalIcon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.width(64.dp).height(64.dp),
+                size = 64.dp,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }

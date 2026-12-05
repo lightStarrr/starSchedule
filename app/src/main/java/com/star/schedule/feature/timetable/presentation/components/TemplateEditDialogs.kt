@@ -5,10 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.feature.timetable.presentation.RenameTemplateDialog
 import com.star.schedule.feature.timetable.presentation.RenameTemplateError
 
@@ -78,14 +79,16 @@ fun RenameTemplateDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.action_save))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_save),
+                onClick = onConfirm,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }
@@ -111,21 +114,28 @@ fun SaveTemplateChoiceDialog(
         text = { Text(stringResource(R.string.text_save_template_choice, templateName)) },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDismiss, enabled = !isSaving) {
-                    Text(stringResource(R.string.action_back))
-                }
-                TextButton(onClick = onSaveAsNew, enabled = !isSaving) {
-                    Text(stringResource(R.string.action_save_as_new))
-                }
-                TextButton(onClick = onOverwrite, enabled = canOverwrite && !isSaving) {
-                    Text(stringResource(R.string.action_overwrite))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.action_back),
+                    onClick = onDismiss,
+                    enabled = !isSaving,
+                )
+                AppTextButton(
+                    text = stringResource(R.string.action_save_as_new),
+                    onClick = onSaveAsNew,
+                    enabled = !isSaving,
+                )
+                AppTextButton(
+                    text = stringResource(R.string.action_overwrite),
+                    onClick = onOverwrite,
+                    enabled = canOverwrite && !isSaving,
+                )
             }
         },
     )
 }
 
-/** 有未保存改动时返回：说清楚「返回就会丢」，两个按钮都写明后果。 */@Composable
+/** 有未保存改动时返回：说清楚「返回就会丢」，两个按钮都写明后果。 */
+@Composable
 fun DiscardTemplateChangesDialog(
     onDiscard: () -> Unit,
     onKeepEditing: () -> Unit,
@@ -135,17 +145,19 @@ fun DiscardTemplateChangesDialog(
         title = { Text(stringResource(R.string.title_discard_changes)) },
         text = { Text(stringResource(R.string.text_discard_changes)) },
         confirmButton = {
-            TextButton(onClick = onDiscard) {
-                Text(
-                    text = stringResource(R.string.action_discard),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_discard),
+                onClick = onDiscard,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            )
         },
         dismissButton = {
-            TextButton(onClick = onKeepEditing) {
-                Text(stringResource(R.string.action_keep_editing))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_keep_editing),
+                onClick = onKeepEditing,
+            )
         },
     )
 }

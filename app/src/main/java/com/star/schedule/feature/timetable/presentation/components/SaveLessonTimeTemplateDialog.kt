@@ -7,7 +7,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -17,6 +16,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.feature.timetable.presentation.SaveTemplateDialog
 import com.star.schedule.feature.timetable.presentation.SaveTemplateError
 
@@ -64,14 +64,18 @@ fun SaveLessonTimeTemplateDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !state.isSaving) {
-                Text(stringResource(R.string.action_save))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_save),
+                onClick = onConfirm,
+                enabled = !state.isSaving,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !state.isSaving) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+                enabled = !state.isSaving,
+            )
         },
     )
 }
@@ -89,14 +93,18 @@ fun OverwriteLessonTimeTemplateDialog(
         title = { Text(stringResource(R.string.title_overwrite_template)) },
         text = { Text(stringResource(R.string.text_overwrite_template, name)) },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !isSaving) {
-                Text(stringResource(R.string.action_overwrite))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_overwrite),
+                onClick = onConfirm,
+                enabled = !isSaving,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+                enabled = !isSaving,
+            )
         },
     )
 }

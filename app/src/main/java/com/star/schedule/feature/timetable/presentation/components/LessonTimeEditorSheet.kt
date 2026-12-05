@@ -13,15 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -47,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.feature.timetable.presentation.LessonTimeField
 import kotlin.math.roundToInt
 
@@ -210,19 +209,15 @@ fun LessonTimeEditorSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(
+                    AppTextButton(
+                        text = stringResource(R.string.action_cancel),
                         onClick = onDismiss,
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                    Button(
+                    )
+                    AppButton(
+                        text = stringResource(R.string.action_save),
                         onClick = onConfirm,
-                        shapes = ButtonDefaults.shapes(),
                         enabled = confirmEnabled,
-                    ) {
-                        Text(stringResource(R.string.action_save))
-                    }
+                    )
                 }
             }
         }

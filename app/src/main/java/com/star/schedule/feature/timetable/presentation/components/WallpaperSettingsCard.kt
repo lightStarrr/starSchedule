@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.designsystem.component.SettingChevron
 import com.star.schedule.core.designsystem.component.cornerRadiiPx
 import com.star.schedule.feature.settings.presentation.settingsItemColors
@@ -297,7 +297,7 @@ private fun WallpaperStripSlot(
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = stringResource(
                         if (option == WallpaperOption.Default) {

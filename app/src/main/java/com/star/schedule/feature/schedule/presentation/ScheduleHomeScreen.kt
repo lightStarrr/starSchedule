@@ -4,14 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -64,6 +63,9 @@ import com.star.schedule.core.database.entity.LessonTimeEntity
 import com.star.schedule.core.model.ScheduledCourse
 import com.star.schedule.core.designsystem.component.AppMenu
 import com.star.schedule.core.designsystem.component.MenuEntry
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalLabel
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.wallpaper.domain.WallpaperState
 import com.star.schedule.feature.wallpaper.domain.showsScrim
@@ -372,25 +374,43 @@ private fun HeaderSplitButtons(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
+        val iconSize = ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height)
         visibleActions.forEachIndexed { index, action ->
             val position = connectedPosition(index, visibleItemCount)
             val showLabel = labelMode == HeaderActionLabelMode.FIRST_ONLY &&
                 index == 0 && overflowCount == 0
+            val contentPadding = if (showLabel) {
+                OpticalButtonDefaults.connectedButtonContentPadding(
+                    index = index,
+                    count = visibleItemCount,
+                    baseHorizontal = 16.dp,
+                    vertical = 0.dp,
+                    leadingIcon = action.icon,
+                    textStyle = MaterialTheme.typography.labelLarge,
+                    iconSizeOverride = iconSize,
+                )
+            } else {
+                null
+            }
             ConnectedActionButton(
                 position = position,
                 onClick = action.onClick,
                 contentDescription = action.label,
+                contentPadding = contentPadding,
             ) {
-                Icon(
-                    imageVector = action.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(
-                        ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height),
-                    ),
-                )
                 if (showLabel) {
-                    Spacer(modifier = Modifier.size(ToggleButtonDefaults.IconSpacing))
-                    Text(action.label)
+                    OpticalLabel(
+                        text = action.label,
+                        leadingIcon = action.icon,
+                        style = MaterialTheme.typography.labelLarge,
+                        iconSizeOverride = iconSize,
+                    )
+                } else {
+                    OpticalIcon(
+                        imageVector = action.icon,
+                        contentDescription = null,
+                        size = iconSize,
+                    )
                 }
             }
         }
@@ -462,12 +482,10 @@ private fun OverflowMenuButton(
                 checkedContentColor = MaterialTheme.colorScheme.onPrimary,
             ),
         ) {
-            Icon(
+            OpticalIcon(
                 imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = null,
-                modifier = Modifier.size(
-                    ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height),
-                ),
+                size = ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height),
             )
         }
 
@@ -505,6 +523,7 @@ private fun WeekNavigationSplitButtons(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
+        val navIconSize = ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height)
         customItem(
             buttonGroupContent = {
                 ConnectedActionButton(
@@ -512,12 +531,10 @@ private fun WeekNavigationSplitButtons(
                     onClick = onPreviousWeekClick,
                     contentDescription = stringResource(R.string.home_action_previous_week),
                 ) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.Rounded.ChevronLeft,
                         contentDescription = null,
-                        modifier = Modifier.size(
-                            ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height),
-                        ),
+                        size = navIconSize,
                     )
                 }
             },
@@ -530,12 +547,10 @@ private fun WeekNavigationSplitButtons(
                     onClick = onSelectWeekClick,
                     contentDescription = selectWeekDescription,
                 ) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.Rounded.Apps,
                         contentDescription = null,
-                        modifier = Modifier.size(
-                            ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height),
-                        ),
+                        size = navIconSize,
                     )
                 }
             },
@@ -548,12 +563,10 @@ private fun WeekNavigationSplitButtons(
                     onClick = onNextWeekClick,
                     contentDescription = stringResource(R.string.home_action_next_week),
                 ) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
-                        modifier = Modifier.size(
-                            ButtonDefaults.iconSizeFor(ToggleButtonSize.Medium.height),
-                        ),
+                        size = navIconSize,
                     )
                 }
             },
@@ -576,30 +589,47 @@ private fun ConnectedActionButton(
     onClick: () -> Unit,
     contentDescription: String,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    ToggleButton(
-        checked = false,
-        onCheckedChange = { onClick() },
-        buttonSize = ToggleButtonSize.Small,
-        shapes = when (position) {
-            ConnectedButtonPosition.LEADING -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-            ConnectedButtonPosition.MIDDLE -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-            ConnectedButtonPosition.TRAILING -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-            ConnectedButtonPosition.STANDALONE ->
-                ToggleButtonDefaults.shapesFor(ToggleButtonSize.Small.height)
-        },
-        modifier = modifier.semantics {
-            this.contentDescription = contentDescription
-        },
-        colors = ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            checkedContainerColor = MaterialTheme.colorScheme.primary,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-        content = content,
+    val shapes = when (position) {
+        ConnectedButtonPosition.LEADING -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+        ConnectedButtonPosition.MIDDLE -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+        ConnectedButtonPosition.TRAILING -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+        ConnectedButtonPosition.STANDALONE ->
+            ToggleButtonDefaults.shapesFor(ToggleButtonSize.Small.height)
+    }
+    val colors = ToggleButtonDefaults.colors(
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        checkedContainerColor = MaterialTheme.colorScheme.primary,
+        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
     )
+    val semanticsModifier = modifier.semantics {
+        this.contentDescription = contentDescription
+    }
+    if (contentPadding != null) {
+        ToggleButton(
+            checked = false,
+            onCheckedChange = { onClick() },
+            buttonSize = ToggleButtonSize.Small,
+            contentPadding = contentPadding,
+            shapes = shapes,
+            modifier = semanticsModifier,
+            colors = colors,
+            content = content,
+        )
+    } else {
+        ToggleButton(
+            checked = false,
+            onCheckedChange = { onClick() },
+            buttonSize = ToggleButtonSize.Small,
+            shapes = shapes,
+            modifier = semanticsModifier,
+            colors = colors,
+            content = content,
+        )
+    }
 }
 
 @Preview(

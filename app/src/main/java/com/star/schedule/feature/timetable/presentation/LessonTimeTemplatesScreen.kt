@@ -28,7 +28,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.CircleIconButton
 import com.star.schedule.core.designsystem.component.CountdownSnackbar
 import com.star.schedule.core.designsystem.component.ElasticSwipeRow
@@ -264,14 +264,13 @@ private fun LessonTimeTemplatesScreen(
                                     trailing = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             // 应用是整份覆盖当前课表的节次，空模板或没有课表时不给点。
-                                            TextButton(
+                                            AppTextButton(
+                                                text = stringResource(R.string.action_apply),
                                                 onClick = { onRequestApply(row) },
                                                 enabled = state.canApply &&
                                                     row.periodCount > 0 &&
                                                     !state.isApplying,
-                                            ) {
-                                                Text(stringResource(R.string.action_apply))
-                                            }
+                                            )
                                             SettingChevron()
                                         }
                                     },

@@ -20,12 +20,10 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +49,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
+import com.star.schedule.core.designsystem.component.OpticalIconSlot
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
 import com.star.schedule.core.designsystem.component.CookieActionButton
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
@@ -187,7 +187,7 @@ private fun ManualCreateTimetableScreen(
                         onClick = { showNameDialog = true },
                         shapeIndex = 0,
                         shapeCount = 2,
-                        leading = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        leading = { OpticalIconSlot(Icons.Rounded.Edit) },
                         trailing = { SettingChevron() },
                         modifier = Modifier
                             .onGloballyPositioned { nameRowCenter = it.centerInRoot() }
@@ -214,7 +214,7 @@ private fun ManualCreateTimetableScreen(
                         onClick = { showDatePicker = true },
                         shapeIndex = 1,
                         shapeCount = 2,
-                        leading = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) },
+                        leading = { OpticalIconSlot(Icons.Rounded.CalendarMonth) },
                         trailing = { SettingChevron() },
                         modifier = Modifier
                             .onGloballyPositioned { dateRowCenter = it.centerInRoot() }
@@ -317,17 +317,17 @@ private fun NameInputDialog(
             )
         },
         confirmButton = {
-            TextButton(
+            AppTextButton(
+                text = stringResource(R.string.action_confirm),
                 onClick = { onConfirm(name) },
                 enabled = name.isNotBlank(),
-            ) {
-                Text(stringResource(R.string.action_confirm))
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }

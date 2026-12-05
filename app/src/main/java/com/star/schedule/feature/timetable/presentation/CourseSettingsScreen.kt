@@ -82,11 +82,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
 import com.star.schedule.core.database.entity.CourseEntity
 import com.star.schedule.core.database.entity.CourseSessionEntity
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppFilledTonalButton
 import com.star.schedule.core.designsystem.component.AppMenu
+import com.star.schedule.core.designsystem.component.AppTag
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.CircleIconButton
 import com.star.schedule.core.designsystem.component.CountdownSnackbar
 import com.star.schedule.core.designsystem.component.ElasticSwipeRow
 import com.star.schedule.core.designsystem.component.MenuEntry
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.component.SettingChevron
@@ -262,12 +267,10 @@ private fun CourseSettingsScreen(
                         modifier = Modifier.fillMaxSize(),
                         titleResId = R.string.lesson_time_empty_hint,
                         action = {
-                            Button(
+                            AppButton(
+                                text = stringResource(R.string.courses_settings_go_lesson_times),
                                 onClick = onOpenLessonTimes,
-                                shapes = ButtonDefaults.shapes(),
-                            ) {
-                                Text(stringResource(R.string.courses_settings_go_lesson_times))
-                            }
+                            )
                         },
                     )
                 }
@@ -278,12 +281,10 @@ private fun CourseSettingsScreen(
                         modifier = Modifier.fillMaxSize(),
                         titleResId = R.string.courses_settings_empty_hint,
                         action = {
-                            Button(
+                            AppButton(
+                                text = stringResource(R.string.courses_settings_add),
                                 onClick = onAddCourse,
-                                shapes = ButtonDefaults.shapes(),
-                            ) {
-                                Text(stringResource(R.string.courses_settings_add))
-                            }
+                            )
                         },
                     )
                 }
@@ -343,7 +344,7 @@ private fun CourseSettingsScreen(
                                 trailingIcon = {
                                     if (state.searchQuery.isNotEmpty()) {
                                         IconButton(onClick = onClearSearchQuery) {
-                                            Icon(
+                                            OpticalIcon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = stringResource(
                                                     R.string.content_desc_clear_search,
@@ -387,12 +388,10 @@ private fun CourseSettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center,
                                         )
-                                        FilledTonalButton(
+                                        AppFilledTonalButton(
+                                            text = stringResource(R.string.courses_search_clear),
                                             onClick = onClearSearchQuery,
-                                            shapes = ButtonDefaults.shapes(),
-                                        ) {
-                                            Text(stringResource(R.string.courses_search_clear))
-                                        }
+                                        )
                                     }
                                 }
                             } else {
@@ -535,31 +534,24 @@ private fun CourseGroupHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TextButton(
+        AppTextButton(
+            text = stringResource(R.string.courses_group_add_session),
             onClick = onAddSession,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            leadingIcon = Icons.Rounded.Add,
+            textStyle = MaterialTheme.typography.labelMedium,
+            baseHorizontalPadding = 10.dp,
+            verticalPadding = 4.dp,
             modifier = Modifier.defaultMinSize(minHeight = 32.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.courses_group_add_session),
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
+        )
         Box {
             IconButton(
                 onClick = { menuExpanded = true },
                 modifier = Modifier.size(36.dp),
             ) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = stringResource(R.string.courses_group_more),
-                    modifier = Modifier.size(18.dp),
+                    size = 18.dp,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -652,25 +644,19 @@ private fun CourseSessionListItem(
         colors = settingsItemColors(),
         verticalAlignment = Alignment.CenterVertically,
         leadingContent = {
-            Surface(
+            AppTag(
+                text = weekdayBadge,
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = weekdayBadge,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                }
-            }
+                textStyle = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                baseHorizontalPadding = 8.dp,
+                verticalPadding = 6.dp,
+                cornerRoundness = 0.55f,
+                minWidth = 44.dp,
+                minHeight = 36.dp,
+            )
         },
         content = {
             Text(
@@ -693,18 +679,16 @@ private fun CourseSessionListItem(
         },
         trailingContent = if (sessionItem.conflictsWithNames.isNotEmpty()) {
             {
-                Surface(
+                AppTag(
+                    text = stringResource(R.string.course_conflict_badge),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.errorContainer,
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ) {
-                    Text(
-                        text = stringResource(R.string.course_conflict_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
+                    textStyle = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    baseHorizontalPadding = 8.dp,
+                    verticalPadding = 4.dp,
+                )
             }
         } else {
             null

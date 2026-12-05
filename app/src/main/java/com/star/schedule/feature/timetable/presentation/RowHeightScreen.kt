@@ -22,11 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +43,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
@@ -129,14 +129,13 @@ private fun RowHeightScreen(
                     titleContentColor = foregroundColors.topBarTitle,
                     scrollBehavior = scrollBehavior,
                     actions = {
-                        Button(
+                        AppButton(
+                            text = stringResource(R.string.timetable_settings_apply),
                             onClick = onApply,
                             enabled = state.canApply,
                             // 和左侧返回按钮同一套 expressive 形状，按下去都会收一下。
                             shapes = ButtonDefaults.shapes(shape = RoundedCornerShape(50)),
-                        ) {
-                            Text(stringResource(R.string.timetable_settings_apply))
-                        }
+                        )
                     },
                 )
             },
@@ -192,10 +191,10 @@ private fun RestoreDefaultButton(
         ),
         modifier = Modifier.size(RestoreButtonSize),
     ) {
-        Icon(
+        OpticalIcon(
             imageVector = Icons.Rounded.RestartAlt,
             contentDescription = stringResource(R.string.timetable_settings_row_height_reset),
-            modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
     }
 }

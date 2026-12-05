@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ListItemDefaults
@@ -46,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
 import com.star.schedule.core.designsystem.component.CircleIconButton
 import com.star.schedule.core.designsystem.component.CountdownSnackbar
 import com.star.schedule.core.designsystem.component.MESSAGE_SNACKBAR_TIMEOUT_MILLIS
@@ -245,10 +245,10 @@ private fun LessonTimeSettingsScreen(
                         modifier = Modifier.fillMaxSize(),
                         titleResId = R.string.lesson_time_empty_hint,
                         action = {
-                            Button(onClick = onAdd) {
-                                // 页面叫「节次时间」，这里也用「节次」的说法，不再叫课程时间。
-                                Text(stringResource(R.string.lesson_time_add))
-                            }
+                            AppButton(
+                                text = stringResource(R.string.lesson_time_add),
+                                onClick = onAdd,
+                            )
                         },
                     )
                 }

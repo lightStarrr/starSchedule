@@ -5,11 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.feature.timetable.domain.LessonTimeApplyPreview
 
 /**
@@ -73,14 +73,18 @@ fun ApplyTemplateDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !isApplying) {
-                Text(stringResource(R.string.action_apply))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_apply),
+                onClick = onConfirm,
+                enabled = !isApplying,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isApplying) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+                enabled = !isApplying,
+            )
         },
     )
 }

@@ -4,10 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +23,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.feature.timetable.domain.CourseRules.CourseNameError
 
 @Composable
@@ -35,17 +36,19 @@ fun DiscardCourseChangesDialog(
         title = { Text(stringResource(R.string.title_discard_changes)) },
         text = { Text(stringResource(R.string.text_discard_changes)) },
         confirmButton = {
-            TextButton(onClick = onDiscard) {
-                Text(
-                    text = stringResource(R.string.action_discard),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_discard),
+                onClick = onDiscard,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            )
         },
         dismissButton = {
-            TextButton(onClick = onKeepEditing) {
-                Text(stringResource(R.string.action_keep_editing))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_keep_editing),
+                onClick = onKeepEditing,
+            )
         },
     )
 }
@@ -62,17 +65,21 @@ fun DeleteCourseConfirmDialog(
         title = { Text(stringResource(R.string.course_delete_title)) },
         text = { Text(stringResource(R.string.course_delete_message, courseName)) },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !isDeleting) {
-                Text(
-                    text = stringResource(R.string.action_delete),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_delete),
+                onClick = onConfirm,
+                enabled = !isDeleting,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isDeleting) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+                enabled = !isDeleting,
+            )
         },
     )
 }
@@ -97,17 +104,19 @@ fun DeleteWholeCourseConfirmDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = stringResource(R.string.action_delete),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_delete),
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+            )
         },
     )
 }
@@ -158,14 +167,18 @@ fun RenameCourseDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !isSaving) {
-                Text(stringResource(R.string.action_save))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_save),
+                onClick = onConfirm,
+                enabled = !isSaving,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text(stringResource(R.string.action_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss,
+                enabled = !isSaving,
+            )
         },
     )
 }

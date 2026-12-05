@@ -6,7 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,10 +22,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -33,12 +33,10 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
@@ -49,7 +47,6 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -62,11 +59,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -74,11 +70,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
 import com.star.schedule.core.designsystem.color.successColors
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppFilledTonalButton
+import com.star.schedule.core.designsystem.component.AppTag
 import com.star.schedule.core.designsystem.component.CircleIconButton
 import com.star.schedule.core.designsystem.component.CompactPageTopBar
 import com.star.schedule.core.designsystem.component.CountdownSnackbar
 import com.star.schedule.core.designsystem.component.MESSAGE_SNACKBAR_TIMEOUT_MILLIS
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalLabel
+import com.star.schedule.core.designsystem.component.OpticalLabelLayout
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
+import com.star.schedule.core.designsystem.component.rememberIconOpticalMetrics
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.feature.schedule.presentation.EmptyTimetableState
 import com.star.schedule.feature.schedule.presentation.TimetableEmptyState
@@ -240,12 +244,10 @@ private fun CourseEditScreen(
                             R.string.course_session_missing
                         },
                         action = {
-                            Button(
+                            AppButton(
+                                text = stringResource(R.string.action_back),
                                 onClick = onBack,
-                                shapes = ButtonDefaults.shapes(),
-                            ) {
-                                Text(stringResource(R.string.action_back))
-                            }
+                            )
                         },
                     )
                 }
@@ -256,12 +258,10 @@ private fun CourseEditScreen(
                         modifier = Modifier.fillMaxSize(),
                         titleResId = R.string.lesson_time_empty_hint,
                         action = {
-                            Button(
+                            AppButton(
+                                text = stringResource(R.string.courses_settings_go_lesson_times),
                                 onClick = onOpenLessonTimes,
-                                shapes = ButtonDefaults.shapes(),
-                            ) {
-                                Text(stringResource(R.string.courses_settings_go_lesson_times))
-                            }
+                            )
                         },
                     )
                 }
@@ -427,15 +427,20 @@ private fun CourseEditFormContent(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             state.availableCourses.forEach { suggestion ->
-                                                SuggestionChip(
+                                                AppTag(
+                                                    text = suggestion.name,
                                                     onClick = { onSelectCourse(suggestion) },
-                                                    label = {
-                                                        Text(
-                                                            text = suggestion.name,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        MaterialTheme.colorScheme.outlineVariant,
+                                                    ),
+                                                    textStyle = MaterialTheme.typography.labelLarge,
+                                                    baseHorizontalPadding = 12.dp,
+                                                    verticalPadding = 6.dp,
+                                                    cornerRoundness = 0.6f,
                                                 )
                                             }
                                         }
@@ -589,39 +594,28 @@ private fun CourseEditFormContent(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        role = Role.Button,
-                                        onClick = onToggleExtendedWeeks,
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        if (state.showExtendedWeeks) {
-                                            R.string.course_weeks_collapse
-                                        } else {
-                                            R.string.course_weeks_expand
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Icon(
-                                    imageVector = if (state.showExtendedWeeks) {
-                                        Icons.Rounded.ExpandLess
+                            AppTag(
+                                text = stringResource(
+                                    if (state.showExtendedWeeks) {
+                                        R.string.course_weeks_collapse
                                     } else {
-                                        Icons.Rounded.ExpandMore
+                                        R.string.course_weeks_expand
                                     },
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                                ),
+                                onClick = onToggleExtendedWeeks,
+                                trailingIcon = if (state.showExtendedWeeks) {
+                                    Icons.Rounded.ExpandLess
+                                } else {
+                                    Icons.Rounded.ExpandMore
+                                },
+                                shape = CircleShape,
+                                containerColor = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                                textStyle = MaterialTheme.typography.labelMedium,
+                                iconScale = OpticalIconScale.Large,
+                                baseHorizontalPadding = 10.dp,
+                                verticalPadding = 6.dp,
+                            )
                         }
                     }
                 }
@@ -641,24 +635,17 @@ private fun CourseEditFormContent(
 
             // 底部仅在编辑已有时段时提供删除操作；保存统一放在右上角
             if (!state.isNewSession) {
-                FilledTonalButton(
+                AppFilledTonalButton(
+                    text = stringResource(R.string.action_delete),
                     onClick = onRequestDelete,
                     enabled = !state.isSaving && !state.isDeleting,
-                    shapes = ButtonDefaults.shapes(),
+                    leadingIcon = Icons.Rounded.DeleteOutline,
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     ),
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_delete))
-                }
+                )
             }
         }
     }
@@ -715,6 +702,12 @@ private fun WeekQuickActionRow(
                 onCheckedChange = { action() },
                 buttonSize = ToggleButtonSize.Small,
                 shapes = shapes,
+                contentPadding = OpticalButtonDefaults.connectedButtonContentPadding(
+                    index = index,
+                    count = items.size,
+                    baseHorizontal = 8.dp,
+                    vertical = 0.dp,
+                ),
                 colors = ToggleButtonDefaults.colors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -723,7 +716,7 @@ private fun WeekQuickActionRow(
                 ),
                 modifier = Modifier.weight(1f),
             ) {
-                Text(
+                OpticalLabel(
                     text = label,
                     maxLines = 1,
                     softWrap = false,
@@ -739,23 +732,26 @@ private fun CourseConflictBanner(
     conflicts: List<CourseConflict>,
     shape: Shape,
 ) {
+    val warningMetrics = rememberIconOpticalMetrics(Icons.Rounded.WarningAmber)
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        Row(
+        OpticalLabelLayout(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
+            referenceFontSize = MaterialTheme.typography.titleSmall.fontSize,
+            leadingMetrics = warningMetrics,
+            baseGap = 12.dp,
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                )
+            },
         ) {
-            Icon(
-                imageVector = Icons.Rounded.WarningAmber,
-                contentDescription = null,
-                modifier = Modifier.padding(top = 2.dp),
-            )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(R.string.course_edit_conflict_title),

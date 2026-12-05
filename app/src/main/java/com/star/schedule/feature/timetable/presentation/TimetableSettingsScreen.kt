@@ -102,6 +102,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppTextButton
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.component.SettingChevron
@@ -407,22 +410,22 @@ private fun TimetableSettingsScreen(
                 Text(stringResource(R.string.timetable_delete_message, target.name))
             },
             confirmButton = {
-                TextButton(
+                AppTextButton(
+                    text = stringResource(R.string.action_delete),
                     onClick = {
                         onDelete(target.id)
                         deletingId = null
                     },
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_delete),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                )
             },
             dismissButton = {
-                TextButton(onClick = { deletingId = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                AppTextButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { deletingId = null },
+                )
             },
         )
     }
@@ -696,19 +699,12 @@ private fun ApplyTimetableButton(
     }
     val previewed = previews.getOrNull(currentPage)
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Button(
+        AppButton(
+            text = stringResource(R.string.timetable_settings_apply),
             onClick = { previewed?.let { onApply(it.id) } },
-            shapes = ButtonDefaults.shapes(),
             enabled = previewed != null && previewed.id != currentId,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.timetable_settings_apply))
-        }
+            leadingIcon = Icons.Rounded.Check,
+        )
     }
 }
 
@@ -994,14 +990,14 @@ private fun NewTimetableCard(
         ),
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(
+            OpticalIcon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = stringResource(R.string.timetable_settings_new),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                size = 32.dp,
                 // 卡片折叠时整块内容会被 graphicsLayer 缩小，这里按 1/缩放 抵消，
                 // 让加号在屏幕上始终是同一个大小，不会越缩越小。
                 modifier = Modifier
-                    .size(32.dp)
                     .graphicsLayer {
                         val fraction = progress.value.coerceIn(0f, 1f)
                         val cardScale =

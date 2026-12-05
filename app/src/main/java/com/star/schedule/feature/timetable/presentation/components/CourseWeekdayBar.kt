@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalLabel
 
 /**
  * 7 格横向连接星期选择条：与周次快捷选择条一致，采用 M3E Connected Button Group 单选周几。
@@ -59,7 +61,12 @@ fun CourseWeekdayBar(
                 onCheckedChange = { onSelectDay(day) },
                 buttonSize = ToggleButtonSize.Small,
                 shapes = shapes,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                contentPadding = OpticalButtonDefaults.connectedButtonContentPadding(
+                    index = index,
+                    count = weekdayLabels.size,
+                    baseHorizontal = 4.dp,
+                    vertical = 0.dp,
+                ),
                 colors = ToggleButtonDefaults.colors(
                     containerColor = MaterialTheme.colorScheme.surfaceBright,
                     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -72,7 +79,7 @@ fun CourseWeekdayBar(
                         contentDescription = dayDescription
                     },
             ) {
-                Text(
+                OpticalLabel(
                     text = shortLabel,
                     maxLines = 1,
                     softWrap = false,

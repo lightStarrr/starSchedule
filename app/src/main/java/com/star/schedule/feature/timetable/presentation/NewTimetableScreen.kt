@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalIconSlot
 import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.icon.GlobeSparkleIcon
@@ -112,7 +113,7 @@ private fun NewTimetableScreen(
                     onClick = onManualCreate,
                     shapeIndex = 0,
                     shapeCount = 1,
-                    leading = { Icon(Icons.Rounded.EditNote, contentDescription = null) },
+                    leading = { OpticalIconSlot(Icons.Rounded.EditNote) },
                 )
             }
 
@@ -130,7 +131,7 @@ private fun NewTimetableScreen(
                     onClick = if (state.aiImportEnabled) onRecognizeScreenshotOrText else null,
                     shapeIndex = 0,
                     shapeCount = 2,
-                    leading = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                    leading = { OpticalIconSlot(Icons.Rounded.AutoAwesome) },
                 )
                 SettingsListItem(
                     title = stringResource(R.string.new_timetable_ai_web_title),
@@ -144,7 +145,11 @@ private fun NewTimetableScreen(
                     shapeIndex = 1,
                     shapeCount = 2,
                     // 列表项的底色是 surfaceBright，星星的挖空圆必须用同一个颜色。
-                    leading = { GlobeSparkleIcon(background = MaterialTheme.colorScheme.surfaceBright) },
+                    leading = {
+                        OpticalIconSlot {
+                            GlobeSparkleIcon(background = MaterialTheme.colorScheme.surfaceBright)
+                        }
+                    },
                 )
             }
 
@@ -156,7 +161,7 @@ private fun NewTimetableScreen(
                     onClick = onWakeUpImport,
                     shapeIndex = 0,
                     shapeCount = 3,
-                    leading = { WakeUpLogoIcon() },
+                    leading = { OpticalIconSlot { WakeUpLogoIcon() } },
                 )
                 SettingsListItem(
                     title = stringResource(R.string.new_timetable_sleepdown_title),
@@ -165,11 +170,13 @@ private fun NewTimetableScreen(
                     shapeIndex = 1,
                     shapeCount = 3,
                     leading = {
-                        Image(
-                            painterResource(R.drawable.ic_sleepdown_logo),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp),
-                        )
+                        OpticalIconSlot {
+                            Image(
+                                painterResource(R.drawable.ic_sleepdown_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     },
                 )
                 SettingsListItem(
@@ -178,7 +185,7 @@ private fun NewTimetableScreen(
                     onClick = onFileImport,
                     shapeIndex = 2,
                     shapeCount = 3,
-                    leading = { Icon(Icons.Rounded.Description, contentDescription = null) },
+                    leading = { OpticalIconSlot(Icons.Rounded.Description) },
                 )
             }
         }
