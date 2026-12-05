@@ -119,7 +119,7 @@ fun TimetableSettingsRoute(viewModel: TimetableSettingsViewModel) {
 - 页面不得直接接收 `Activity`、DAO 或具体通知实现；优先接收 `UiState`、事件回调和必要的稳定模型。
 - 文案放入字符串资源，禁止在 Composable 中新增硬编码用户可见文本。
 - Material 组件的实验性或废弃 API 必须集中管理并记录原因，新增代码不得继续扩散已废弃 API。
-- 动画应复用统一规格，并尊重系统减少动态效果设置；避免为了视觉效果引入影响可读性或操作稳定性的动画。
+- 动画应复用统一规格，并尊重系统减少动态效果设置；避免为了视觉效果引入影响可读性或操作稳定性的动画。分段列表（`SegmentedListItem`）统一使用 `rememberAnimatedSegmentedShapes(shapeIndex, shapeCount)`，确保相邻行增删、过滤、展开收起或侧滑时，本行在相邻处小圆角与组首/组尾大圆角之间平滑过渡而非单帧突变；同开关驱动的多分组垂直展开/收起必须合并进同一个 `AnimatedVisibility(expandFrom = Alignment.Top)` 容器内使内部坐标保持静止，禁止拆成上下多个 `LazyColumn` 展开项互相按整数像素推挤导致高刷屏文字边缘频闪。
 - 点击水波纹的裁剪：`Card(shape)` / `Surface(shape)` 的圆角只作用于自身内容，`Modifier.clickable`、`combinedClickable`、`toggleable` 挂在外层时，水波纹仍按矩形铺开。这类写法必须在点击修饰符**之前**补 `clip(shape)`，顺序为 `clip(shape) → clickable/toggleable`；反过来写四角的水波纹会溢出。使用带 `onClick` 参数的 `Card(onClick = ...)`、`Surface(onClick = ...)`、`Button`、`IconButton` 时组件内部已处理，不要重复 clip。
 - 每完成一个新页面并确认功能等价后，应删除对应旧 UI，避免长期维护两套实现。
 - UI 重写期间保持 Room 数据、偏好键、通知行为、Widget 数据和 Provider 协议兼容，除非当前任务明确要求迁移或破坏性调整。
