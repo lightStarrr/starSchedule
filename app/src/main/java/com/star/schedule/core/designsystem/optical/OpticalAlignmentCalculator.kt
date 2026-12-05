@@ -30,10 +30,10 @@ object OpticalAlignmentCalculator {
 
     /**
      * 中西文混排首行字面中心相对基线的上移系数：
-     * - 西文 San Francisco / Roboto 大写字高（Cap-Height）约 `0.71em`，中心位于基线上 `0.355em`；
-     * - 中文 PingFang / Noto Sans CJK 汉字字面框约 `-0.08em..+0.80em`，中心位于基线上 `0.360em`。
+     * - 西文 San Francisco / Roboto 大写字高（Cap-Height）约 `0.70em`，中心位于基线上 `0.350em`；
+     * - 中文 Flyme Sans / PingFang / Noto Sans CJK 汉字字面框约 `-0.79em..+0.10em`，中心位于基线上 `0.345em`。
      */
-    const val CAP_HEIGHT_CENTER_FACTOR: Float = 0.36f
+    const val CAP_HEIGHT_CENTER_FACTOR: Float = 0.35f
 
     /** 图文基准净间距相对字号的比例（`14sp` 对应约 `6dp`，`16sp` 对应约 `6.7dp`）。 */
     const val BASE_ICON_TEXT_GAP_EM: Float = 0.42f

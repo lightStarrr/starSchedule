@@ -111,13 +111,15 @@ object OpticalButtonDefaults {
 
     /**
      * M3 Expressive 横向分段连接按钮组（Connected Button Group）各项的光学内边距：
-     * 首项左端与末项右端为半圆弧（`roundness = 1f`），内侧相邻端为直缝小圆角（`roundness = 0.25f`）。
+     * 首项左端与末项右端为半圆弧（`roundness = 1f`），内侧相邻端为直缝小圆角（`roundness = 0.25f`）；
+     * 外侧半圆弧端可通过 [outerHorizontal] 提供比内侧直缝端更充裕的曲率留白。
      */
     @Composable
     fun connectedButtonContentPadding(
         index: Int,
         count: Int,
         baseHorizontal: Dp = 12.dp,
+        outerHorizontal: Dp = baseHorizontal,
         vertical: Dp = 0.dp,
         leadingIcon: ImageVector? = null,
         trailingIcon: ImageVector? = null,
@@ -125,16 +127,25 @@ object OpticalButtonDefaults {
         iconScale: OpticalIconScale = OpticalIconScale.Medium,
         iconSizeOverride: Dp = Dp.Unspecified,
     ): PaddingValues {
-        val startRoundness = if (count <= 1 || index == 0) 1f else 0.25f
-        val endRoundness = if (count <= 1 || index == count - 1) 1f else 0.25f
-        return contentPadding(
-            baseHorizontal = baseHorizontal,
-            vertical = vertical,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            textStyle = textStyle,
+        val isLeadingOuter = count <= 1 || index == 0
+        val isTrailingOuter = count <= 1 || index == count - 1
+        val startRoundness = if (isLeadingOuter) 1f else 0.25f
+        val endRoundness = if (isTrailingOuter) 1f else 0.25f
+        val iconSizeDp = rememberResolvedOpticalIconSize(
+            style = textStyle,
             iconScale = iconScale,
             iconSizeOverride = iconSizeOverride,
+        )
+        val leadingMetrics = leadingIcon?.let { rememberIconOpticalMetrics(it) }
+        val trailingMetrics = trailingIcon?.let { rememberIconOpticalMetrics(it) }
+        return contentPaddingFromMetrics(
+            baseStart = if (isLeadingOuter) outerHorizontal else baseHorizontal,
+            baseEnd = if (isTrailingOuter) outerHorizontal else baseHorizontal,
+            vertical = vertical,
+            leadingIconSize = iconSizeDp,
+            leadingMetrics = leadingMetrics,
+            trailingIconSize = iconSizeDp,
+            trailingMetrics = trailingMetrics,
             startCornerRoundness = startRoundness,
             endCornerRoundness = endRoundness,
         )

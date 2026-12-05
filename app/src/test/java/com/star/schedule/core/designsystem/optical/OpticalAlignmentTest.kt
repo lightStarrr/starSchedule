@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.ui.graphics.Color
@@ -237,5 +238,44 @@ class OpticalAlignmentTest {
         assertEquals(1.3f, OpticalAlignmentCalculator.resolveEffectiveFontScale(1.3f), 0.001f)
         val damped = OpticalAlignmentCalculator.resolveEffectiveFontScale(1.8f)
         assertTrue("1.8x 字体缩放应平滑阻尼在 1.3..1.65 之间，实际=$damped", damped in 1.45f..1.60f)
+    }
+
+    @Test
+    fun `bottom heavy icon shifts upward within safe ink bounds`() {
+        val editNoteMetrics = IconOpticalAnalyzer.analyze(Icons.Rounded.EditNote)
+        assertTrue(
+            "EditNote 墨迹偏下半画布，光学中心 Y 应大于 0.53，实际=${editNoteMetrics.opticalCenterY}",
+            editNoteMetrics.opticalCenterY > 0.53f,
+        )
+        val (_, editNoteDy) = OpticalAlignmentCalculator.resolveStandaloneOpticalOffsetPx(
+            iconSizePx = 24f,
+            metrics = editNoteMetrics,
+        )
+        assertTrue("EditNote 在独立槽中应向上(-Y)平移，实际=$editNoteDy", editNoteDy < -0.8f)
+
+        val bottomBar = ImageVector.Builder(
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                pathData = listOf(
+                    androidx.compose.ui.graphics.vector.PathNode.MoveTo(4f, 12f),
+                    androidx.compose.ui.graphics.vector.PathNode.LineTo(20f, 12f),
+                    androidx.compose.ui.graphics.vector.PathNode.LineTo(20f, 20f),
+                    androidx.compose.ui.graphics.vector.PathNode.LineTo(4f, 20f),
+                    androidx.compose.ui.graphics.vector.PathNode.Close,
+                ),
+                fill = SolidColor(Color.Black),
+            )
+        }.build()
+        val bottomMetrics = IconOpticalAnalyzer.analyze(bottomBar)
+        assertTrue("下半部色块光学中心 Y 应超过 0.62，实际=${bottomMetrics.opticalCenterY}", bottomMetrics.opticalCenterY > 0.62f)
+        val (_, bottomDy) = OpticalAlignmentCalculator.resolveStandaloneOpticalOffsetPx(
+            iconSizePx = 24f,
+            metrics = bottomMetrics,
+        )
+        assertTrue("下半部色块在独立槽中应向上(-Y)平移超过 3px 以居中，实际=$bottomDy", bottomDy < -3f)
     }
 }

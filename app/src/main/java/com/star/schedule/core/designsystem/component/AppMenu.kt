@@ -82,6 +82,7 @@ fun AppMenuGroup(
     groupIndex: Int,
     groupCount: Int,
     modifier: Modifier = Modifier,
+    reserveLeadingSlot: Boolean = false,
 ) {
     val baseShapes = MenuDefaults.groupShape(index = groupIndex, count = groupCount)
     val press = rememberPressState()
@@ -90,7 +91,8 @@ fun AppMenuGroup(
         pressed = press.pressed,
         itemCount = entries.size,
     )
-    val groupHasLeadingSlot = entries.any { it.leadingIcon != null || it.selected != null }
+    val groupHasLeadingSlot = reserveLeadingSlot ||
+        entries.any { it.leadingIcon != null || it.selected != null }
     val itemContentPadding = if (groupHasLeadingSlot) {
         MENU_ITEM_WITH_ICON_CONTENT_PADDING
     } else {
@@ -218,6 +220,9 @@ fun AppMenu(
     onDismissRequest: () -> Unit,
     groups: List<List<MenuEntry>>,
 ) {
+    val menuHasLeadingSlot = groups.any { group ->
+        group.any { it.leadingIcon != null || it.selected != null }
+    }
     DropdownMenuPopup(expanded = expanded, onDismissRequest = onDismissRequest) {
         groups.forEachIndexed { groupIndex, entries ->
             if (groupIndex > 0) {
@@ -227,6 +232,7 @@ fun AppMenu(
                 entries = entries,
                 groupIndex = groupIndex,
                 groupCount = groups.size,
+                reserveLeadingSlot = menuHasLeadingSlot,
             )
         }
     }

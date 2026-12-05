@@ -96,8 +96,23 @@ object IconOpticalAnalyzer {
         val rawOpticalX = lerpFloat(bboxCenterX, centroidX, MASS_CENTROID_WEIGHT)
         val rawOpticalY = lerpFloat(bboxCenterY, centroidY, MASS_CENTROID_WEIGHT)
 
-        val opticalCenterX = rawOpticalX.coerceIn(0.5f - MAX_CENTER_SHIFT, 0.5f + MAX_CENTER_SHIFT)
-        val opticalCenterY = rawOpticalY.coerceIn(0.5f - MAX_CENTER_SHIFT, 0.5f + MAX_CENTER_SHIFT)
+        // 水平偏移限制在 ±8%，防止三角形尖端贴靠圆形容器边缘；
+        // 垂直方向允许更大范围（±16%，常见于 EditNote 等墨迹集中在下半画布的图标），同时保证平移后墨迹不越出安全边界。
+        val minCenterX = max(0.5f - MAX_HORIZONTAL_CENTER_SHIFT, 0.5f - max(0f, 1f - SAFE_INK_MARGIN - inkRight))
+        val maxCenterX = min(0.5f + MAX_HORIZONTAL_CENTER_SHIFT, 0.5f + max(0f, inkLeft - SAFE_INK_MARGIN))
+        val minCenterY = max(0.5f - MAX_VERTICAL_CENTER_SHIFT, 0.5f - max(0f, 1f - SAFE_INK_MARGIN - inkBottom))
+        val maxCenterY = min(0.5f + MAX_VERTICAL_CENTER_SHIFT, 0.5f + max(0f, inkTop - SAFE_INK_MARGIN))
+
+        val opticalCenterX = if (minCenterX <= maxCenterX) {
+            rawOpticalX.coerceIn(minCenterX, maxCenterX)
+        } else {
+            0.5f
+        }
+        val opticalCenterY = if (minCenterY <= maxCenterY) {
+            rawOpticalY.coerceIn(minCenterY, maxCenterY)
+        } else {
+            0.5f
+        }
 
         return IconOpticalMetrics(
             inkLeft = inkLeft,
@@ -785,5 +800,7 @@ object IconOpticalAnalyzer {
     private const val SCANLINE_COUNT = 32
     private const val INITIAL_CROSSINGS_CAPACITY = 16
     private const val MASS_CENTROID_WEIGHT = 0.45f
-    private const val MAX_CENTER_SHIFT = 0.08f
+    private const val MAX_HORIZONTAL_CENTER_SHIFT = 0.08f
+    private const val MAX_VERTICAL_CENTER_SHIFT = 0.16f
+    private const val SAFE_INK_MARGIN = 0.04f
 }
