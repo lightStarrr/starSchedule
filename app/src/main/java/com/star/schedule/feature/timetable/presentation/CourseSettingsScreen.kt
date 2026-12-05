@@ -96,7 +96,7 @@ import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.component.SettingChevron
 import com.star.schedule.core.designsystem.component.UNDO_SNACKBAR_TIMEOUT_MILLIS
-import com.star.schedule.core.designsystem.component.morphedSegmentedShapes
+import com.star.schedule.core.designsystem.component.rememberAnimatedSegmentedShapes
 import com.star.schedule.core.designsystem.component.rememberElasticSwipeState
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.feature.schedule.presentation.EmptyTimetableState
@@ -449,16 +449,12 @@ private fun CourseSettingsScreen(
                                                     .animateItem(fadeOutSpec = null),
                                             ) { info ->
                                                 val morph = info.morph
-                                                val shapes = if (morph > 0.001f && info.morphSide != 0) {
-                                                    morphedSegmentedShapes(
-                                                        shapeIndex = index,
-                                                        shapeCount = group.sessions.size,
-                                                        topMorph = if (info.morphSide < 0) morph else 0f,
-                                                        bottomMorph = if (info.morphSide > 0) morph else 0f,
-                                                    )
-                                                } else {
-                                                    null
-                                                }
+                                                val shapes = rememberAnimatedSegmentedShapes(
+                                                    shapeIndex = index,
+                                                    shapeCount = group.sessions.size,
+                                                    topMorph = if (info.morphSide < 0) morph else 0f,
+                                                    bottomMorph = if (info.morphSide > 0) morph else 0f,
+                                                )
                                                 CourseSessionListItem(
                                                     sessionItem = sessionItem,
                                                     shapeIndex = index,
@@ -620,7 +616,7 @@ private fun CourseSessionListItem(
     onClick: () -> Unit,
 ) {
     val session = sessionItem.session
-    val resolvedShapes = shapes ?: ListItemDefaults.segmentedShapes(shapeIndex, shapeCount)
+    val resolvedShapes = shapes ?: rememberAnimatedSegmentedShapes(shapeIndex, shapeCount)
     val weekdayBadge = weekdayLabel(session.dayOfWeek)
     val periodsText = CourseRules.formatCompactRanges(sessionItem.sortedPeriods)
     val titleText = sessionItem.timeRange?.let { (start, end) ->

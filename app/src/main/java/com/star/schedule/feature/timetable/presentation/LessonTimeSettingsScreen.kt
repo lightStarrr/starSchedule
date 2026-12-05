@@ -53,7 +53,7 @@ import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.UNDO_SNACKBAR_TIMEOUT_MILLIS
 import com.star.schedule.core.designsystem.component.ElasticSwipeRow
 import com.star.schedule.core.designsystem.component.PageTopBar
-import com.star.schedule.core.designsystem.component.morphedSegmentedShapes
+import com.star.schedule.core.designsystem.component.rememberAnimatedSegmentedShapes
 import com.star.schedule.core.designsystem.component.rememberElasticSwipeState
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.feature.schedule.presentation.EmptyTimetableState
@@ -286,18 +286,14 @@ private fun LessonTimeSettingsScreen(
                                     // 再让 LazyList 做「消失淡出」会在原地留一条残影闪一下。
                                     .animateItem(fadeOutSpec = null),
                             ) { info ->
-                                // 朝向被拖走那一侧的圆角让开一点，另外两个角保持原样。
+                                // 朝向被拖走那一侧的圆角让开一点，另外两个角保持原样；新增/撤销导致行数变化时自动平滑插值。
                                 val morph = info.morph
-                                val shapes = if (morph > 0.001f && info.morphSide != 0) {
-                                    morphedSegmentedShapes(
-                                        shapeIndex = index,
-                                        shapeCount = state.rows.size,
-                                        topMorph = if (info.morphSide < 0) morph else 0f,
-                                        bottomMorph = if (info.morphSide > 0) morph else 0f,
-                                    )
-                                } else {
-                                    null
-                                }
+                                val shapes = rememberAnimatedSegmentedShapes(
+                                    shapeIndex = index,
+                                    shapeCount = state.rows.size,
+                                    topMorph = if (info.morphSide < 0) morph else 0f,
+                                    bottomMorph = if (info.morphSide > 0) morph else 0f,
+                                )
                                 SettingsListItem(
                                     title = stringResource(
                                         R.string.lesson_time_range,

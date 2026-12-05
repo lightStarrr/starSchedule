@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.star.schedule.R
 import com.star.schedule.core.designsystem.component.AppSwitchDefaults
 import com.star.schedule.core.designsystem.component.AppTextButton
+import com.star.schedule.core.designsystem.component.rememberAnimatedSegmentedShapes
 
 /**
  * 设置页共用的列表组件。
@@ -104,7 +105,7 @@ internal fun SettingsListItem(
     shapes: ListItemShapes? = null,
 ) {
     val colors = settingsItemColors()
-    val resolvedShapes = shapes ?: ListItemDefaults.segmentedShapes(shapeIndex, shapeCount)
+    val resolvedShapes = shapes ?: rememberAnimatedSegmentedShapes(shapeIndex, shapeCount)
     val supportingSlot: (@Composable () -> Unit)? = if (supporting == null) {
         null
     } else {
@@ -157,7 +158,7 @@ internal fun SettingsQuotaItem(
     onRetry: (() -> Unit)? = null,
 ) {
     SegmentedListItem(
-        shapes = ListItemDefaults.segmentedShapes(shapeIndex, shapeCount),
+        shapes = rememberAnimatedSegmentedShapes(shapeIndex, shapeCount),
         colors = settingsItemColors(),
         verticalAlignment = Alignment.CenterVertically,
         leadingContent = leading,
@@ -244,7 +245,7 @@ internal fun SettingsSwitchItem(
     }
     SegmentedListItem(
         onClick = onClick ?: { if (enabled) onCheckedChange(!checked) },
-        shapes = ListItemDefaults.segmentedShapes(shapeIndex, shapeCount),
+        shapes = rememberAnimatedSegmentedShapes(shapeIndex, shapeCount),
         modifier = modifier,
         enabled = enabled,
         verticalAlignment = Alignment.CenterVertically,

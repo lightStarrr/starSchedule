@@ -54,7 +54,7 @@ import com.star.schedule.core.designsystem.component.PageContentTopSpacing
 import com.star.schedule.core.designsystem.component.PageTopBar
 import com.star.schedule.core.designsystem.component.SettingChevron
 import com.star.schedule.core.designsystem.component.UNDO_SNACKBAR_TIMEOUT_MILLIS
-import com.star.schedule.core.designsystem.component.morphedSegmentedShapes
+import com.star.schedule.core.designsystem.component.rememberAnimatedSegmentedShapes
 import com.star.schedule.core.designsystem.component.rememberElasticSwipeState
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.feature.schedule.presentation.EmptyTimetableState
@@ -314,16 +314,12 @@ private fun LessonTimeTemplateEditScreen(
                                     .animateItem(fadeOutSpec = null),
                             ) { info ->
                                 val morph = info.morph
-                                val shapes = if (morph > 0.001f && info.morphSide != 0) {
-                                    morphedSegmentedShapes(
-                                        shapeIndex = index,
-                                        shapeCount = state.rows.size,
-                                        topMorph = if (info.morphSide < 0) morph else 0f,
-                                        bottomMorph = if (info.morphSide > 0) morph else 0f,
-                                    )
-                                } else {
-                                    null
-                                }
+                                val shapes = rememberAnimatedSegmentedShapes(
+                                    shapeIndex = index,
+                                    shapeCount = state.rows.size,
+                                    topMorph = if (info.morphSide < 0) morph else 0f,
+                                    bottomMorph = if (info.morphSide > 0) morph else 0f,
+                                )
                                 SettingsListItem(
                                     title = stringResource(
                                         R.string.lesson_time_range,
