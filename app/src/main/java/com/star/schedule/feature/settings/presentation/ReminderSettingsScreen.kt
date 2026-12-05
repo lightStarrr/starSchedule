@@ -6,6 +6,13 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +87,7 @@ import com.github.skydoves.colorpicker.compose.ColorPickerController
 import com.github.skydoves.colorpicker.compose.HsvColorPicker
 import com.star.schedule.R
 import com.star.schedule.core.designsystem.navigationBarBottomInset
+import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.core.designsystem.component.AppButton
 import com.star.schedule.core.designsystem.component.AppTag
 import com.star.schedule.core.designsystem.component.AppTextButton
@@ -202,6 +210,10 @@ private fun ReminderSettingsScreen(
     val rows = reminderDetailRows(state.liveCapsuleCustomizationAvailable).detailPositions()
         .associateBy { it.row }
     val navigationBarInset = navigationBarBottomInset()
+    val animationsEnabled = rememberAnimationsEnabled()
+    // 进页面时已开启提醒则直接落位，只有用户主动切换总开关时才播放展开动画（与 AI 设置页一致）。
+    var userToggledReminder by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -250,7 +262,10 @@ private fun ReminderSettingsScreen(
                                 title = stringResource(R.string.reminder_switch_label),
                                 checked = state.reminderEnabled,
                                 enabled = currentTimetable != null,
-                                onCheckedChange = onReminderEnabledChange,
+                                onCheckedChange = { enabled ->
+                                    userToggledReminder = true
+                                    onReminderEnabledChange(enabled)
+                                },
                             )
                             Text(
                                 text = reminderSupportingText(currentTimetable),
@@ -265,9 +280,16 @@ private fun ReminderSettingsScreen(
                         }
                     }
 
-                    // 总开关关闭时整块列表不渲染，与 InstallerX-Revived 的网络设置页一致。
-                    if (state.reminderEnabled) {
-                        item {
+                    // 详细选项与测试分组随总开关展开/收起，动效与 AI 设置页云端专属区块保持一致。
+                    item {
+                        AnimatedVisibility(
+                            visible = state.reminderEnabled,
+                            enter = reminderDetailEnter(
+                                userToggledReminder = userToggledReminder,
+                                animationsEnabled = animationsEnabled,
+                            ),
+                            exit = reminderDetailExit(animationsEnabled = animationsEnabled),
+                        ) {
                             SettingsGroup {
                                 val firstPosition = rows.getValue(ReminderDetailRow.OnlyFirst)
                                 SettingsSwitchItem(
@@ -369,25 +391,36 @@ private fun ReminderSettingsScreen(
                                 }
                             }
                         }
+                    }
 
-                        item {
-                            Spacer(Modifier.height(24.dp))
-                            // 测试行跟在详细选项后面，同样随总开关整块显隐。
-                            SettingsGroup {
-                                SettingsActionItem(
-                                    title = stringResource(R.string.notification_test_title),
-                                    supporting = stringResource(R.string.notification_test_support_instant),
-                                    onClick = onSendTestNotification,
-                                    shapeIndex = 0,
-                                    shapeCount = 2,
-                                )
-                                SettingsActionItem(
-                                    title = stringResource(R.string.notification_test_title),
-                                    supporting = stringResource(R.string.notification_test_support_delayed),
-                                    onClick = onScheduleTestReminder,
-                                    shapeIndex = 1,
-                                    shapeCount = 2,
-                                )
+                    item {
+                        AnimatedVisibility(
+                            visible = state.reminderEnabled,
+                            enter = reminderDetailEnter(
+                                userToggledReminder = userToggledReminder,
+                                animationsEnabled = animationsEnabled,
+                            ),
+                            exit = reminderDetailExit(animationsEnabled = animationsEnabled),
+                        ) {
+                            Column {
+                                Spacer(Modifier.height(24.dp))
+                                // 测试行跟在详细选项后面，同样随总开关整块显隐。
+                                SettingsGroup {
+                                    SettingsActionItem(
+                                        title = stringResource(R.string.notification_test_title),
+                                        supporting = stringResource(R.string.notification_test_support_instant),
+                                        onClick = onSendTestNotification,
+                                        shapeIndex = 0,
+                                        shapeCount = 2,
+                                    )
+                                    SettingsActionItem(
+                                        title = stringResource(R.string.notification_test_title),
+                                        supporting = stringResource(R.string.notification_test_support_delayed),
+                                        onClick = onScheduleTestReminder,
+                                        shapeIndex = 1,
+                                        shapeCount = 2,
+                                    )
+                                }
                             }
                         }
                     }
@@ -562,6 +595,22 @@ private fun FlymeTemplatePreview(template: FlymeLiveTemplate, customIcon: Bitmap
         PreviewCard(stringResource(R.string.template_label_finished), template.finishedLayout)
     }
 }
+
+private fun reminderDetailEnter(
+    userToggledReminder: Boolean,
+    animationsEnabled: Boolean,
+): EnterTransition = if (userToggledReminder && animationsEnabled) {
+    expandVertically(expandFrom = Alignment.Top) + fadeIn()
+} else {
+    EnterTransition.None
+}
+
+private fun reminderDetailExit(animationsEnabled: Boolean): ExitTransition =
+    if (animationsEnabled) {
+        shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
+    } else {
+        ExitTransition.None
+    }
 
 private val ColorArgbSaver = Saver<Color, Int>(
     save = { it.toArgb() },
