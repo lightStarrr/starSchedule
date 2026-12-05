@@ -28,22 +28,7 @@ internal object DocxDocumentParser {
             ?: return DocumentParseResult.Failed("DOCX 中未找到正文体")
 
         val blocks = ArrayList<String>()
-        for (child in body.childElements()) {
-            when (child.localTagName()) {
-                "p" -> {
-                    val text = extractParagraphText(child).trim()
-                    if (text.isNotEmpty()) {
-                        blocks += text
-                    }
-                }
-                "tbl" -> {
-                    val tableHtml = extractTableHtml(child)
-                    if (tableHtml.isNotEmpty()) {
-                        blocks += tableHtml
-                    }
-                }
-            }
-        }
+        collectBodyBlocks(body, blocks)
 
         if (blocks.isEmpty()) {
             return DocumentParseResult.Failed("DOCX 中未提取到文本或表格内容")
@@ -59,6 +44,57 @@ internal object DocxDocumentParser {
                 ),
             ),
         )
+    }
+
+    /**
+     * 解析教务系统常见的伪 `.doc` —— Word 2003 WordprocessingML XML（`<w:wordDocument>`）。
+     */
+    fun parseWord2003Xml(xmlBytes: ByteArray): DocumentParseResult {
+        val doc = runCatching { parseXmlSafely(xmlBytes) }.getOrElse { err ->
+            return DocumentParseResult.Failed("Word XML 解析失败：${err.message ?: "格式异常"}")
+        }
+        val body = doc.documentElement?.childElements("body")?.firstOrNull()
+            ?: return DocumentParseResult.Failed("Word XML 中未找到 w:body 节点")
+
+        val blocks = ArrayList<String>()
+        collectBodyBlocks(body, blocks)
+        if (blocks.isEmpty()) {
+            return DocumentParseResult.Failed("Word XML 中未提取到文本或表格内容")
+        }
+        return DocumentParseResult.Success(
+            ParsedDocument(
+                formatLabel = "Word XML",
+                sections = listOf(
+                    ParsedDocumentSection(
+                        title = null,
+                        content = blocks.joinToString("\n\n"),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    private fun collectBodyBlocks(container: Element, blocks: MutableList<String>) {
+        for (child in container.childElements()) {
+            when (child.localTagName()) {
+                "p" -> {
+                    val text = extractParagraphText(child).trim()
+                    if (text.isNotEmpty()) {
+                        blocks += text
+                    }
+                }
+                "tbl" -> {
+                    val tableHtml = extractTableHtml(child)
+                    if (tableHtml.isNotEmpty()) {
+                        blocks += tableHtml
+                    }
+                }
+                // Word 2003 XML 常将段落与表格包裹在 wx:sect / wx:sub-section / sdtContent 内
+                "sect", "sub-section", "sdt", "sdtContent" -> {
+                    collectBodyBlocks(child, blocks)
+                }
+            }
+        }
     }
 
     private fun extractTableHtml(tblEl: Element): String {
@@ -77,7 +113,10 @@ internal object DocxDocumentParser {
                 val tcPr = tcEl.childElements("tcPr").firstOrNull()
                 val colSpan = tcPr?.childElements("gridSpan")?.firstOrNull()
                     ?.attrByLocalName("val")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                val vMergeEl = tcPr?.childElements("vMerge")?.firstOrNull()
+                // DOCX 使用 vMerge，Word 2003 XML 使用全小写 vmerge
+                val vMergeEl = tcPr?.childElements()?.firstOrNull {
+                    it.localTagName().equals("vMerge", ignoreCase = true)
+                }
                 val vMergeVal = vMergeEl?.attrByLocalName("val")
                 val cellText = extractCellText(tcEl)
 
