@@ -62,15 +62,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppButton
+import com.star.schedule.core.designsystem.component.AppFilledTonalButton
+import com.star.schedule.core.designsystem.component.AppTag
+import com.star.schedule.core.designsystem.component.AppTextButton
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalIconSlot
+import com.star.schedule.core.designsystem.component.OpticalLabel
+import com.star.schedule.core.designsystem.component.OpticalLabelLayout
+import com.star.schedule.core.designsystem.optical.IconOpticalMetrics
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.feature.importing.sharecode.domain.ImportedCourse
 import com.star.schedule.feature.importing.sharecode.domain.ImportedLessonTime
 import com.star.schedule.feature.importing.sharecode.domain.ImportedTimetablePlan
@@ -328,22 +338,20 @@ private fun PreviewSingleCourseCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Surface(
+                AppTag(
+                    text = stringResource(
+                        R.string.ai_recognize_preview_card_time_no_clock,
+                        dayShort,
+                        periodsCompact,
+                    ),
                     shape = CircleShape,
-                    color = badgeContainerColor,
+                    containerColor = badgeContainerColor,
                     contentColor = badgeContentColor,
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.ai_recognize_preview_card_time_no_clock,
-                            dayShort,
-                            periodsCompact,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
+                    textStyle = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    baseHorizontalPadding = 10.dp,
+                    verticalPadding = 4.dp,
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -386,51 +394,33 @@ private fun PreviewSingleCourseCard(
                     .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FilledTonalButton(
+                AppFilledTonalButton(
+                    text = stringResource(R.string.ai_recognize_preview_card_ai_edit),
                     onClick = onAiEdit,
-                    shapes = ButtonDefaults.shapes(),
+                    leadingIcon = Icons.Rounded.AutoAwesome,
+                    iconScale = OpticalIconScale.Small,
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    baseHorizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("$PREVIEW_CARD_AI_EDIT_TAG_PREFIX${item.indexInPlan}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.ai_recognize_preview_card_ai_edit),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
 
-                Button(
+                AppButton(
+                    text = stringResource(R.string.ai_recognize_preview_card_manual_edit),
                     onClick = onManualEdit,
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    leadingIcon = Icons.Rounded.Edit,
+                    iconScale = OpticalIconScale.Small,
+                    baseHorizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("$PREVIEW_CARD_MANUAL_EDIT_TAG_PREFIX${item.indexInPlan}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.ai_recognize_preview_card_manual_edit),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
             }
         }
     }
@@ -447,17 +437,20 @@ private fun CourseCardInfoRow(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(
+    OpticalLabelLayout(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        referenceFontSize = MaterialTheme.typography.bodyMedium.fontSize,
+        leadingMetrics = IconOpticalMetrics.FullBleed,
+        baseGap = 8.dp,
+        leadingContent = {
+            OpticalIconSlot(
+                imageVector = icon,
+                slotSize = 18.dp,
+                iconSize = 16.dp,
+                tint = contentColor,
+            )
+        },
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(16.dp),
-        )
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
@@ -571,7 +564,7 @@ private fun PreviewCourseManualEditorContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(
+                OpticalIcon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(R.string.action_back),
                 )
@@ -582,14 +575,12 @@ private fun PreviewCourseManualEditorContent(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            Button(
+            AppButton(
+                text = stringResource(R.string.action_save),
                 onClick = triggerSave,
                 enabled = isValid,
-                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.testTag(PREVIEW_MANUAL_SAVE_BUTTON_TAG),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
+            )
         }
 
         Surface(
@@ -741,39 +732,28 @@ private fun PreviewCourseManualEditorContent(
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = { showExtendedWeeks = !showExtendedWeeks },
-                                )
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (showExtendedWeeks) {
-                                        R.string.course_weeks_collapse
-                                    } else {
-                                        R.string.course_weeks_expand
-                                    },
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(2.dp))
-                            Icon(
-                                imageVector = if (showExtendedWeeks) {
-                                    Icons.Rounded.ExpandLess
+                        AppTag(
+                            text = stringResource(
+                                if (showExtendedWeeks) {
+                                    R.string.course_weeks_collapse
                                 } else {
-                                    Icons.Rounded.ExpandMore
+                                    R.string.course_weeks_expand
                                 },
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                            ),
+                            onClick = { showExtendedWeeks = !showExtendedWeeks },
+                            trailingIcon = if (showExtendedWeeks) {
+                                Icons.Rounded.ExpandLess
+                            } else {
+                                Icons.Rounded.ExpandMore
+                            },
+                            shape = CircleShape,
+                            containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            textStyle = MaterialTheme.typography.labelMedium,
+                            iconScale = OpticalIconScale.Large,
+                            baseHorizontalPadding = 10.dp,
+                            verticalPadding = 6.dp,
+                        )
                     }
                 }
             }
@@ -785,37 +765,26 @@ private fun PreviewCourseManualEditorContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (canDelete) {
-                FilledTonalButton(
+                AppFilledTonalButton(
+                    text = stringResource(R.string.action_delete),
                     onClick = onDelete,
-                    shapes = ButtonDefaults.shapes(),
+                    leadingIcon = Icons.Rounded.DeleteOutline,
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_delete))
-                }
+                )
             }
             Spacer(Modifier.weight(1f))
-            TextButton(
+            AppTextButton(
+                text = stringResource(R.string.action_cancel),
                 onClick = onBack,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(stringResource(R.string.action_cancel))
-            }
-            Button(
+            )
+            AppButton(
+                text = stringResource(R.string.action_save),
                 onClick = triggerSave,
                 enabled = isValid,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
+            )
         }
     }
 }
@@ -868,6 +837,12 @@ private fun SheetWeekQuickBar(
                 onCheckedChange = { action() },
                 buttonSize = ToggleButtonSize.Small,
                 shapes = shapes,
+                contentPadding = OpticalButtonDefaults.connectedButtonContentPadding(
+                    index = index,
+                    count = options.size,
+                    baseHorizontal = 8.dp,
+                    vertical = 0.dp,
+                ),
                 colors = ToggleButtonDefaults.colors(
                     containerColor = MaterialTheme.colorScheme.surfaceBright,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -876,7 +851,7 @@ private fun SheetWeekQuickBar(
                 ),
                 modifier = Modifier.weight(1f),
             ) {
-                Text(
+                OpticalLabel(
                     text = label,
                     maxLines = 1,
                     softWrap = false,

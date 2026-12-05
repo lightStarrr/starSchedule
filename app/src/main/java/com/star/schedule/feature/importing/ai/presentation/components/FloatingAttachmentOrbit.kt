@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalIcon
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
 import com.star.schedule.feature.importing.ai.domain.resolveAiDocumentBadge
@@ -1169,11 +1170,11 @@ private fun FloatingAttachmentCard(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(12.dp),
+                        size = 12.dp,
                     )
                 }
             }
@@ -1374,11 +1375,11 @@ private fun PhotoThumbnailSheet(
                 }
             }
         } else {
-            Icon(
+            OpticalIcon(
                 imageVector = Icons.Rounded.Image,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
+                size = 22.dp,
             )
         }
     }

@@ -84,6 +84,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppSelectableChip
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalLabel
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -383,8 +388,15 @@ private fun MorphingPreviewActionBar(
                     ),
             )
 
-            // 1: 收起态左侧「提出修改意见…」内容
-            Row(
+            // 1: 收起态左侧「提出修改意见…」内容（前置图标侧动态收紧补偿）
+            val collapsedPadding = OpticalButtonDefaults.contentPadding(
+                baseHorizontal = 14.dp,
+                vertical = 9.dp,
+                leadingIcon = Icons.Rounded.Edit,
+                textStyle = MaterialTheme.typography.labelLarge,
+                iconScale = OpticalIconScale.Small,
+            )
+            Box(
                 modifier = Modifier
                     .graphicsLayer {
                         val e = expandProgress.value
@@ -393,20 +405,15 @@ private fun MorphingPreviewActionBar(
                         scaleX = s
                         scaleY = s
                     }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(collapsedPadding),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
+                OpticalLabel(
                     text = toggleLabel,
+                    leadingIcon = Icons.Rounded.Edit,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconScale = OpticalIconScale.Small,
                 )
             }
 
@@ -425,11 +432,11 @@ private fun MorphingPreviewActionBar(
                     enabled = isInteractive && inputExpanded,
                     modifier = Modifier.size(34.dp),
                 ) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.ai_recognize_question_collapse_input),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                 }
             }
@@ -499,16 +506,16 @@ private fun MorphingPreviewActionBar(
                     .size(34.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = stringResource(R.string.ai_recognize_preview_send_edit),
                         tint = expandedSendIconColor,
-                        modifier = Modifier.size(17.dp),
+                        size = 17.dp,
                     )
                 }
             }
 
-            // 5: 收起态右侧主操作胶囊（无修改草稿时为「✓ 接受课表」，有修改草稿时切换为「发送修改 ↑」）
+            // 5: 收起态右侧主操作胶囊（无修改草稿时为「✓ 接受课表」，有修改草稿时切换为「发送修改 ↑」，前后置边距动态翻转补偿）
             Surface(
                 onClick = onPrimaryRightClick,
                 enabled = isInteractive && !inputExpanded,
@@ -539,32 +546,26 @@ private fun MorphingPreviewActionBar(
                     },
                     label = "preview_primary_right_content",
                 ) { (isSendMode, label) ->
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val pillPadding = OpticalButtonDefaults.contentPadding(
+                        baseHorizontal = 16.dp,
+                        vertical = 9.dp,
+                        leadingIcon = if (!isSendMode) Icons.Rounded.Check else null,
+                        trailingIcon = if (isSendMode) Icons.AutoMirrored.Rounded.Send else null,
+                        textStyle = MaterialTheme.typography.labelLarge,
+                        iconScale = OpticalIconScale.Small,
+                    )
+                    Box(
+                        modifier = Modifier.padding(pillPadding),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (!isSendMode) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        Text(
+                        OpticalLabel(
                             text = label,
+                            leadingIcon = if (!isSendMode) Icons.Rounded.Check else null,
+                            trailingIcon = if (isSendMode) Icons.AutoMirrored.Rounded.Send else null,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onPrimary,
+                            iconScale = OpticalIconScale.Small,
                         )
-                        if (isSendMode) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
                     }
                 }
             }
@@ -692,43 +693,21 @@ private fun PreviewQuickChip(
         label = "preview_chip_border",
     )
 
-    Surface(
+    AppSelectableChip(
+        text = label,
+        selected = selected,
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = containerColor,
+        containerColor = containerColor,
+        contentColor = contentColor,
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AnimatedVisibility(
-                visible = selected,
-                enter = fadeIn(effectsSpec) + scaleIn(effectsSpec, initialScale = 0.7f) +
-                    expandHorizontally(expandFrom = Alignment.Start),
-                exit = fadeOut(effectsSpec) + scaleOut(effectsSpec, targetScale = 0.7f) +
-                    shrinkHorizontally(shrinkTowards = Alignment.Start),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                }
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+        textStyle = MaterialTheme.typography.labelMedium,
+        iconScale = OpticalIconScale.Small,
+        baseHorizontalPadding = 13.dp,
+        verticalPadding = 7.dp,
+        maxLines = 1,
+    )
 }
 
 @Composable

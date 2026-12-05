@@ -63,6 +63,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.OpticalButtonDefaults
+import com.star.schedule.core.designsystem.component.OpticalIcon
+import com.star.schedule.core.designsystem.component.OpticalLabel
+import com.star.schedule.core.designsystem.component.OpticalLabelLayout
+import com.star.schedule.core.designsystem.component.rememberIconOpticalMetrics
+import com.star.schedule.core.designsystem.component.rememberResolvedOpticalIconSize
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import kotlin.math.roundToInt
 
 /**
@@ -193,8 +200,20 @@ internal fun MorphingQuestionActionBar(
                     ),
             )
 
-            // 1: 收起态胶囊内容（编辑图标 + 动态切换文案）
-            Row(
+            // 1: 收起态胶囊内容（编辑图标 + 动态切换文案，前置图标侧收紧补偿）
+            val editMetrics = rememberIconOpticalMetrics(Icons.Rounded.Edit)
+            val editIconSize = rememberResolvedOpticalIconSize(
+                style = MaterialTheme.typography.labelLarge,
+                iconScale = OpticalIconScale.Small,
+            )
+            val collapsedPadding = OpticalButtonDefaults.contentPaddingFromMetrics(
+                baseStart = 14.dp,
+                baseEnd = 14.dp,
+                vertical = 9.dp,
+                leadingIconSize = editIconSize,
+                leadingMetrics = editMetrics,
+            )
+            Box(
                 modifier = Modifier
                     .graphicsLayer {
                         val e = expandProgress.value
@@ -203,39 +222,46 @@ internal fun MorphingQuestionActionBar(
                         scaleX = s
                         scaleY = s
                     }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(collapsedPadding),
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp),
-                )
-                if (animationsEnabled) {
-                    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                    AnimatedContent(
-                        targetState = toggleLabel,
-                        transitionSpec = {
-                            (fadeIn(effectsSpec) + slideInVertically { it / 3 }) togetherWith
-                                (fadeOut(effectsSpec) + slideOutVertically { -it / 3 }) using
-                                SizeTransform(clip = false)
-                        },
-                        label = "question_toggle_label",
-                    ) { label ->
+                OpticalLabelLayout(
+                    referenceFontSize = MaterialTheme.typography.labelLarge.fontSize,
+                    leadingMetrics = editMetrics,
+                    singleLineOpticalCenter = true,
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(editIconSize),
+                        )
+                    },
+                ) {
+                    if (animationsEnabled) {
+                        val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                        AnimatedContent(
+                            targetState = toggleLabel,
+                            transitionSpec = {
+                                (fadeIn(effectsSpec) + slideInVertically { it / 3 }) togetherWith
+                                    (fadeOut(effectsSpec) + slideOutVertically { -it / 3 }) using
+                                    SizeTransform(clip = false)
+                            },
+                            label = "question_toggle_label",
+                        ) { label ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
                         Text(
-                            text = label,
+                            text = toggleLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                } else {
-                    Text(
-                        text = toggleLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
@@ -255,11 +281,11 @@ internal fun MorphingQuestionActionBar(
                         enabled = isInteractive && inputExpanded,
                         modifier = Modifier.size(34.dp),
                     ) {
-                        Icon(
+                        OpticalIcon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.ai_recognize_question_collapse_input),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            size = 18.dp,
                         )
                     }
                 } else {
@@ -332,16 +358,23 @@ internal fun MorphingQuestionActionBar(
                     .size(34.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
+                    OpticalIcon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
                         contentDescription = stringResource(R.string.ai_recognize_question_send),
                         tint = expandedSendIconColor,
-                        modifier = Modifier.size(17.dp),
+                        size = 17.dp,
                     )
                 }
             }
 
-            // 5: 收起态右侧“发送”主色胶囊
+            // 5: 收起态右侧“发送”主色胶囊（后置纸飞机侧收紧补偿）
+            val sendPadding = OpticalButtonDefaults.contentPadding(
+                baseHorizontal = 16.dp,
+                vertical = 9.dp,
+                trailingIcon = Icons.AutoMirrored.Rounded.Send,
+                textStyle = MaterialTheme.typography.labelLarge,
+                iconScale = OpticalIconScale.Small,
+            )
             Surface(
                 onClick = onSubmit,
                 enabled = canSubmit && !inputExpanded,
@@ -356,21 +389,16 @@ internal fun MorphingQuestionActionBar(
                     scaleY = scale
                 },
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier.padding(sendPadding),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    OpticalLabel(
                         text = stringResource(R.string.ai_recognize_question_send),
+                        trailingIcon = Icons.AutoMirrored.Rounded.Send,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(15.dp),
+                        iconScale = OpticalIconScale.Small,
                     )
                 }
             }

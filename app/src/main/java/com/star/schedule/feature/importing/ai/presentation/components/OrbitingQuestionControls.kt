@@ -53,6 +53,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.star.schedule.core.designsystem.component.AppSelectableChip
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.importing.ai.presentation.AiPendingQuestion
 import kotlinx.coroutines.delay
@@ -310,61 +312,21 @@ private fun OptionCapsule(
         label = "option_capsule_fg",
     )
 
-    Surface(
+    AppSelectableChip(
+        text = label,
+        selected = selected,
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = containerColor,
+        containerColor = containerColor,
+        contentColor = contentColor,
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AnimatedVisibility(
-                visible = selected,
-                enter = if (animationsEnabled) {
-                    expandHorizontally(
-                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                        expandFrom = Alignment.Start,
-                    ) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(
-                        initialScale = 0.72f,
-                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                    )
-                } else {
-                    EnterTransition.None
-                },
-                exit = if (animationsEnabled) {
-                    shrinkHorizontally(
-                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                        shrinkTowards = Alignment.Start,
-                    ) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(
-                        targetScale = 0.72f,
-                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                    )
-                } else {
-                    ExitTransition.None
-                },
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+        textStyle = MaterialTheme.typography.labelLarge,
+        iconScale = OpticalIconScale.Small,
+        baseHorizontalPadding = 14.dp,
+        verticalPadding = 9.dp,
+        maxLines = 2,
+    )
 }
 
 @Composable

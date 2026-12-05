@@ -47,7 +47,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -90,8 +89,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.R
+import com.star.schedule.core.designsystem.component.AppTag
 import com.star.schedule.core.designsystem.component.CircleBackButton
 import com.star.schedule.core.designsystem.component.CookieActionButton
+import com.star.schedule.core.designsystem.optical.OpticalIconScale
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.importing.ai.domain.AI_SUPPORTED_DOCUMENT_MIME_TYPES
 import com.star.schedule.feature.importing.ai.domain.AiDocumentKind
@@ -1359,29 +1360,19 @@ private fun AttachmentChip(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
+    AppTag(
+        text = label,
         onClick = onClick,
         enabled = enabled,
+        leadingIcon = icon,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-    }
+        textStyle = MaterialTheme.typography.labelLarge,
+        iconScale = OpticalIconScale.Small,
+        baseHorizontalPadding = 12.dp,
+        verticalPadding = 6.dp,
+    )
 }
 
 @Composable
