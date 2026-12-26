@@ -122,6 +122,7 @@ class RoomWallpaperRepository(
         require(design.isValid())
         val key = Constants.timetableWallpaperPreference(timetableId)
         val old = WallpaperPreferenceFormat.decode(dao.getPreferenceFlow(key).firstOrNull())
+        old?.let { preserveInRecentIfPresent(timetableId, it) }
         dao.setPreference(key, WallpaperPreferenceFormat.encodeGenerated(design))
         old?.let { cacheStore.delete(timetableId, it.fileName) }
         recordRecent(
@@ -150,6 +151,7 @@ class RoomWallpaperRepository(
                                     path = file.absolutePath,
                                     contentHash = hash,
                                     scrimEnabled = entry.scrimEnabled,
+                                    seedArgb = entry.seedArgb,
                                 )
                             } else {
                                 null
@@ -194,6 +196,7 @@ class RoomWallpaperRepository(
                                     path = file.absolutePath,
                                     contentHash = hash,
                                     scrimEnabled = entry.scrimEnabled,
+                                    seedArgb = entry.seedArgb,
                                 ),
                                 sizeBytes = file.length().coerceAtLeast(0L),
                                 inUse = hash in activeHashes,
@@ -465,6 +468,7 @@ class RoomWallpaperRepository(
                 ),
             )
             oldPreference?.takeIf { it.fileName != fileName }?.let {
+                preserveInRecentIfPresent(timetableId, it)
                 cacheStore.delete(timetableId, it.fileName)
             }
             recordRecent(
@@ -523,9 +527,52 @@ class RoomWallpaperRepository(
         val oldPreference = WallpaperPreferenceFormat.decode(
             dao.getPreferenceFlow(key).firstOrNull(),
         )
+        oldPreference?.let { preserveInRecentIfPresent(timetableId, it) }
         dao.setPreference(key, "")
         oldPreference?.let { cacheStore.delete(timetableId, it.fileName) }
     }
+
+    private fun preserveInRecentIfPresent(
+        timetableId: Long,
+        preference: WallpaperPreference,
+    ) {
+        val oldFile = cacheStore.file(timetableId, preference.fileName)
+        if (oldFile.isFile) {
+            runCatching { cacheStore.storeRecent(preference.contentHash, oldFile) }
+        }
+    }
+
+    override suspend fun snapshotForTransition(timetableId: Long): WallpaperState =
+        withContext(ioDispatcher) {
+            val current = observe(timetableId).firstOrNull() ?: WallpaperState.None
+            if (current is WallpaperState.Ready) {
+                val source = File(current.localPath)
+                val surviving = if (source.isFile) {
+                    runCatching { cacheStore.storeRecent(current.contentHash, source) }
+                        .getOrDefault(source)
+                } else {
+                    cacheStore.recentFile(current.contentHash)
+                }
+                if (surviving.isFile) {
+                    current.copy(localPath = surviving.absolutePath)
+                } else {
+                    current
+                }
+            } else {
+                current
+            }
+        }
+
+    override suspend fun extractAccentColors(wallpaper: WallpaperState): List<Int> =
+        withContext(ioDispatcher) {
+            when (wallpaper) {
+                is WallpaperState.Ready -> WallpaperAccentColorExtractor.extract(
+                    file = File(wallpaper.localPath),
+                    cacheKey = wallpaper.contentHash,
+                )
+                else -> emptyList()
+            }
+        }
 
     private fun defaultEntry() = RecentWallpaperEntry(kind = KIND_DEFAULT)
 

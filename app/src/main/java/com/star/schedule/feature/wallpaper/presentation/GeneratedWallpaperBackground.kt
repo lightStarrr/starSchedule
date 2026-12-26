@@ -1,5 +1,6 @@
 package com.star.schedule.feature.wallpaper.presentation
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import androidx.compose.foundation.Image
@@ -80,6 +81,46 @@ internal fun computeEmojiRenderPlan(
         layoutWidth = layoutWidth,
         layoutHeight = layoutHeight,
     )
+}
+
+/** 预热表情壁纸字体与目标尺寸位图缓存，使 Sweep 新画面首帧录制无需等待异步光栅化。 */
+internal suspend fun warmGeneratedWallpaperBitmap(
+    context: Context,
+    design: WallpaperDesign,
+    targetSize: IntSize,
+    previewViewport: IntSize? = null,
+) {
+    val spec = design.emoji ?: return
+    val renderPlan = computeEmojiRenderPlan(targetSize, previewViewport)
+    if (renderPlan.isEmpty) return
+    val fontFile = NotoEmojiFontResource.fontFile(context.filesDir)
+    val typeface = EmojiTypefaceLoader.peekCached(fontFile)
+        ?: withContext(Dispatchers.IO) {
+            fontFile.takeIf(File::isFile)
+                ?.let { runCatching { EmojiTypefaceLoader.load(it) }.getOrNull() }
+        }
+        ?: return
+    if (peekCachedEmojiWallpaper(
+            spec = spec,
+            width = renderPlan.bitmapWidth,
+            height = renderPlan.bitmapHeight,
+            typeface = typeface,
+            layoutWidth = renderPlan.layoutWidth,
+            layoutHeight = renderPlan.layoutHeight,
+        ) != null
+    ) {
+        return
+    }
+    withContext(Dispatchers.Default) {
+        renderOrGetEmojiWallpaper(
+            spec = spec,
+            width = renderPlan.bitmapWidth,
+            height = renderPlan.bitmapHeight,
+            typeface = typeface,
+            layoutWidth = renderPlan.layoutWidth,
+            layoutHeight = renderPlan.layoutHeight,
+        )
+    }
 }
 
 @Composable

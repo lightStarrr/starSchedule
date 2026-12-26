@@ -1,6 +1,7 @@
 package com.star.schedule.feature.wallpaper.domain
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 
 interface WallpaperRepository {
     fun observe(timetableId: Long): Flow<WallpaperState>
@@ -55,4 +56,14 @@ interface WallpaperRepository {
     suspend fun applyDesign(timetableId: Long, design: WallpaperDesign): Result<Unit>
 
     suspend fun clear(timetableId: Long)
+
+    /**
+     * 快照目标课表当前的壁纸状态用于过渡动画「旧画面」：
+     * 若当前为照片壁纸，优先将路径解析至跨课表共享缓存目录，避免新壁纸落库清理课表专属旧文件后路径失效。
+     */
+    suspend fun snapshotForTransition(timetableId: Long): WallpaperState =
+        observe(timetableId).firstOrNull() ?: WallpaperState.None
+
+    /** 提取目标壁纸的多色代表簇（仅照片壁纸返回多个代表色，其余按自身参数即时生色）。 */
+    suspend fun extractAccentColors(wallpaper: WallpaperState): List<Int> = emptyList()
 }

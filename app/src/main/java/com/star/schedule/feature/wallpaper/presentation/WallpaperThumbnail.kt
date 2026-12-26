@@ -27,6 +27,22 @@ private val thumbnailCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024)
     override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
 }
 
+/** 预解码缩略预览卡尺寸的壁纸位图，确保课表设置预览卡 Sweep 离屏录制首帧命中缓存。 */
+internal suspend fun warmWallpaperThumbnailBitmap(
+    path: String,
+    cacheKey: String,
+    targetPx: Int,
+): Bitmap? {
+    if (targetPx <= 0) return null
+    val key = "$cacheKey@$targetPx"
+    thumbnailCache[key]?.let { return it }
+    return withContext(Dispatchers.IO) {
+        thumbnailCache[key]
+            ?: decodeThumbnail(path, targetPx, targetPx)
+                ?.also { thumbnailCache.put(key, it) }
+    }
+}
+
 /**
  * 壁纸缩略图：按自身尺寸取「宽高中的较大值」做方形目标采样解码——
  * 格子宽度动画期间解码目标不变，不会每帧重解。

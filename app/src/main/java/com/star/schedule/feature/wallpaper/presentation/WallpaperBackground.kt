@@ -50,6 +50,23 @@ internal fun decodeWallpaperBitmapForSampling(
     targetHeight: Int,
 ): Bitmap? = decodeWallpaper(path, targetWidth, targetHeight)
 
+/** 预解码全屏照片壁纸并写入进程级 LRU 缓存，确保 Sweep 双画面离屏录制首帧即命中清晰壁纸。 */
+internal suspend fun warmFullScreenWallpaperBitmap(
+    path: String,
+    cacheKey: String,
+    targetWidth: Int,
+    targetHeight: Int,
+): Bitmap? {
+    if (targetWidth <= 0 || targetHeight <= 0) return null
+    val key = wallpaperBitmapCacheKey(cacheKey, targetWidth, targetHeight)
+    wallpaperBitmapCache[key]?.let { return it }
+    return withContext(Dispatchers.IO) {
+        wallpaperBitmapCache[key]
+            ?: decodeWallpaper(path, targetWidth, targetHeight)
+                ?.also { wallpaperBitmapCache.put(key, it) }
+    }
+}
+
 @Composable
 fun WallpaperBackground(
     state: WallpaperState,

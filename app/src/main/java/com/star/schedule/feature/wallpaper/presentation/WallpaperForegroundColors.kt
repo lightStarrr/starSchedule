@@ -49,6 +49,33 @@ data class WallpaperForegroundColors(
 // 照片壁纸分区亮度缓存：每条仅存 3 个 Float，进程内跨主页/预览/行高页零成本复用。
 private val wallpaperLuminanceCache = LruCache<String, WallpaperLuminanceProfile>(64)
 
+/** 预计算无遮罩照片壁纸的分区亮度档案，使主页 Sweep 新画面首帧录制即呈现最终自适应字色。 */
+internal suspend fun warmWallpaperLuminanceProfile(
+    state: WallpaperState,
+    windowWidth: Int,
+    windowHeight: Int,
+) {
+    val ready = state as? WallpaperState.Ready ?: return
+    if (ready.scrimEnabled || windowWidth <= 0 || windowHeight <= 0) return
+    val key = wallpaperBitmapCacheKey(ready.contentHash, windowWidth, windowHeight)
+    if (wallpaperLuminanceCache.get(key) != null) return
+    val bitmap = warmFullScreenWallpaperBitmap(
+        path = ready.localPath,
+        cacheKey = ready.contentHash,
+        targetWidth = windowWidth,
+        targetHeight = windowHeight,
+    ) ?: return
+    if (bitmap.isRecycled) return
+    val profile = withContext(Dispatchers.Default) {
+        computeLuminanceProfile(
+            width = bitmap.width,
+            height = bitmap.height,
+            pixelAt = bitmap::getPixel,
+        )
+    }
+    wallpaperLuminanceCache.put(key, profile)
+}
+
 private const val PHOTO_SAMPLE_LONG_EDGE = 96
 
 @Composable

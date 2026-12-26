@@ -49,6 +49,7 @@ sealed interface RecentWallpaper {
         val path: String,
         val contentHash: String,
         val scrimEnabled: Boolean = true,
+        val seedArgb: Int? = null,
     ) : RecentWallpaper
 }
 

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.star.schedule.R
 import com.star.schedule.core.designsystem.CourseBlockCornerRadius
+import com.star.schedule.core.designsystem.LocalSuppressEnterAnimations
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.core.database.entity.LessonTimeEntity
 import com.star.schedule.core.model.ScheduledCourse
@@ -89,8 +90,10 @@ fun TimetableGrid(
     )
     val verticalScrollState = rememberScrollState()
     val animationsEnabled = rememberAnimationsEnabled()
+    val suppressEnterAnimations = LocalSuppressEnterAnimations.current
     var lastAnimatedWeek by rememberSaveable { mutableIntStateOf(-1) }
-    val playCellEnterAnimation = animationsEnabled && lastAnimatedWeek != currentWeek
+    val playCellEnterAnimation =
+        animationsEnabled && !suppressEnterAnimations && lastAnimatedWeek != currentWeek
     LaunchedEffect(currentWeek) {
         lastAnimatedWeek = currentWeek
     }
@@ -347,8 +350,8 @@ private fun GridCourseCell(
     val alpha = remember { Animatable(if (shouldAnimate) 0f else 1f) }
     val offsetY = remember { Animatable(if (shouldAnimate) 20f else 0f) }
 
-    LaunchedEffect(animationsEnabled) {
-        if (!animationsEnabled || alpha.value >= 1f) {
+    LaunchedEffect(animationsEnabled, playEnterAnimation) {
+        if (!animationsEnabled || !playEnterAnimation || alpha.value >= 1f) {
             alpha.snapTo(1f)
             offsetY.snapTo(0f)
             return@LaunchedEffect
@@ -392,8 +395,12 @@ private fun GridCourseCell(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        this.alpha = alpha.value
-                        translationY = with(density) { offsetY.value.dp.toPx() }
+                        this.alpha = if (shouldAnimate) alpha.value else 1f
+                        translationY = if (shouldAnimate) {
+                            with(density) { offsetY.value.dp.toPx() }
+                        } else {
+                            0f
+                        }
                     },
                 shape = RoundedCornerShape(CourseBlockCornerRadius),
                 colors = CardDefaults.cardColors(
