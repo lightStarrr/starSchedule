@@ -21,9 +21,9 @@ import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// 进程级缩略图缓存：宽度动画、格子换位、选用换路径时都能直接命中，
-// 不必先空白一帧再解码。按实际占用字节计容，上限约 16MB。
-private val thumbnailCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+// 进程级缩略图缓存：宽度动画、格子换位、预览卡片与 Sweep 双画面过渡都能直接命中，
+// 不必先空白一帧再解码。按实际占用字节计容，上限约 32MB。
+private val thumbnailCache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
 }
 
@@ -64,20 +64,23 @@ internal fun WallpaperThumbnail(
     var size by remember { mutableStateOf(IntSize.Zero) }
     val target = fixedTarget ?: max(size.width, size.height)
     val key = "$cacheKey@$target"
-    val cached = remember(key, target) { if (target > 0) thumbnailCache[key] else null }
+    val cached = if (target > 0) thumbnailCache[key] else null
     // produceState 的 value 跨 key 变化保留，新 key 先同步查缓存，切换不会闪空白。
-    val bitmap by produceState<Bitmap?>(initialValue = cached, key) {
+    val bitmap by produceState<Bitmap?>(initialValue = cached, key1 = key, key2 = path) {
         value = if (target <= 0) {
             null
         } else {
             thumbnailCache[key]
                 ?: withContext(Dispatchers.IO) {
-                    decodeThumbnail(path, target, target)
-                        ?.also { thumbnailCache.put(key, it) }
+                    thumbnailCache[key]
+                        ?: decodeThumbnail(path, target, target)
+                            ?.also { thumbnailCache.put(key, it) }
                 }
         }
     }
     val displayBitmap = cached ?: bitmap
+    ReportSweepContentReady(isReady = displayBitmap != null)
+
     Box(
         modifier.then(
             if (fixedTarget == null) Modifier.onSizeChanged { size = it } else Modifier,
@@ -108,5 +111,7 @@ private fun decodeThumbnail(path: String, targetWidth: Int, targetHeight: Int): 
         sample *= 2
     }
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    return runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
+    val decoded = runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
+        ?: return null
+    return clampDecodedCoverSize(decoded, targetWidth, targetHeight)
 }

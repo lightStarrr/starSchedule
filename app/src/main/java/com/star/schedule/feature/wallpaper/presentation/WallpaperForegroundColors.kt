@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.star.schedule.core.designsystem.LocalSuppressEnterAnimations
 import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.core.designsystem.theme.seedColorScheme
 import com.star.schedule.feature.wallpaper.domain.WallpaperDesign
@@ -134,9 +135,7 @@ internal fun rememberWallpaperForegroundColors(
         }
     }
 
-    val cachedPhotoProfile = remember(photoLuminanceKey) {
-        photoLuminanceKey?.let(wallpaperLuminanceCache::get)
-    }
+    val cachedPhotoProfile = photoLuminanceKey?.let(wallpaperLuminanceCache::get)
 
     val sampledPhotoProfile by produceState<WallpaperLuminanceProfile?>(
         initialValue = cachedPhotoProfile,
@@ -196,6 +195,7 @@ internal fun rememberWallpaperForegroundColors(
         design != null -> remember(design) { designLuminanceProfile(design) }
         else -> cachedPhotoProfile ?: sampledPhotoProfile
     }
+    ReportSweepContentReady(isReady = !needsAdaptive || design != null || activeProfile != null)
 
     // 用同一套壁纸种子色对应的明/暗 Material 3 ColorScheme（onSurface / onSurfaceVariant / onBackground），
     // 让无遮罩时的浅色/深色字自带主题色调，且在背景与系统主题同明暗时与常规主题字色完全一致。
@@ -253,7 +253,8 @@ internal fun rememberWallpaperForegroundColors(
         ?: defaultColors.topBarTitle
 
     val animationsEnabled = rememberAnimationsEnabled()
-    val colorSpec = if (animationsEnabled) {
+    val suppressEnterAnimations = LocalSuppressEnterAnimations.current
+    val colorSpec = if (animationsEnabled && !suppressEnterAnimations) {
         MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     } else {
         snap<Color>()

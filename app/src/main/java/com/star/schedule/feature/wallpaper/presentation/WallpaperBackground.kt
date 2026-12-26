@@ -19,12 +19,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.star.schedule.feature.wallpaper.domain.WallpaperState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// 进程级全屏照片壁纸缓存：在主页、行高预览、设置页之间切换时直接命中，
-// 避免每次进入页面都重新走磁盘 BitmapRegionDecoder 解码。按实际像素字节计容，上限约 32MB。
-private val wallpaperBitmapCache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
+// 进程级全屏照片壁纸缓存：在主页、行高预览、设置页及 Sweep 新旧双画面过渡之间直接命中，
+// 避免每次进入页面都重新走磁盘 BitmapRegionDecoder 解码，也避免新旧两张全屏壁纸互相挤出缓存。
+// 解码后已按目标屏幕尺寸等比收口，单张 1080p/1.5K 全屏壁纸约 10–15MB，64MB 可稳定共存 4–6 张。
+private val wallpaperBitmapCache = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
 }
 
@@ -80,7 +82,14 @@ fun WallpaperBackground(
             modifier = modifier,
             cacheKey = state.contentHash,
         )
-        is WallpaperState.Generated -> GeneratedWallpaperBackground(state.design, modifier)
+        is WallpaperState.Generated -> {
+            val windowSize = LocalWindowInfo.current.containerSize
+            GeneratedWallpaperBackground(
+                design = state.design,
+                modifier = modifier,
+                preferredSizePx = windowSize.takeIf { it.width > 0 && it.height > 0 },
+            )
+        }
     }
 }
 
@@ -103,7 +112,8 @@ fun WallpaperBackground(
     } else {
         null
     }
-    val cached = remember(key) { key?.let(wallpaperBitmapCache::get) }
+    // 直接查询 O(1) 进程缓存而不套 remember(key)，防止预热前首次组合把 null 永久固化在 remember 槽位中。
+    val cached = key?.let(wallpaperBitmapCache::get)
     val bitmap by produceState<Bitmap?>(
         initialValue = cached,
         key1 = key,
@@ -119,14 +129,17 @@ fun WallpaperBackground(
             return@produceState
         }
         value = withContext(Dispatchers.IO) {
-            decodeWallpaper(path, targetSize.width, targetSize.height)
-                ?.also { wallpaperBitmapCache.put(key, it) }
+            wallpaperBitmapCache[key]
+                ?: decodeWallpaper(path, targetSize.width, targetSize.height)
+                    ?.also { wallpaperBitmapCache.put(key, it) }
         }
     }
     // 位图交给 Image 后会由渲染线程在后续帧继续读取，销毁时机与最后一次绘制
     // 没有先后保证。主动 recycle 会让渲染线程访问已释放的像素内存并 abort，
     // 因此这里不回收，改由 LRU 与 GC 释放。
     val displayBitmap = cached ?: bitmap
+    ReportSweepContentReady(isReady = path == null || displayBitmap != null)
+
     displayBitmap?.let { image ->
         val imageBitmap = remember(image) { image.asImageBitmap() }
         Image(
@@ -147,10 +160,11 @@ fun WallpaperBackground(
 }
 
 /**
- * 只解码屏幕可见的那部分原图，返回与屏幕尺寸接近 1:1 的位图。
+ * 只解码屏幕可见的那部分原图，并将超出目标尺寸 2 倍幂余量的位图收敛至贴合屏幕尺寸。
  *
- * 使用 [BitmapRegionDecoder] 而不是先整图解码再交给 Image 缩放，是为了让超大壁纸的
- * 内存占用只跟屏幕大小相关。
+ * [BitmapFactory.Options.inSampleSize] 只能按 2 的幂降采样：当原图裁切区处于屏幕分辨率的 `1.01x–1.99x` 时，
+ * 原始解码结果像素量最高可达屏幕的近 4 倍（在 1.5K 屏上单图超过 50MB，会直接触发 LRU 缓存自我驱逐）。
+ * 在写入缓存前做一次等比 Cover 收口可把单图稳定控制在屏幕像素 1:1，既不损失清晰度也杜绝缓存颠簸。
  */
 private fun decodeWallpaper(
     path: String,
@@ -177,8 +191,38 @@ private fun decodeWallpaper(
             decoder.recycle()
         }
     }.getOrNull()
-    if (regionBitmap != null) return regionBitmap
+    if (regionBitmap != null) {
+        return clampDecodedCoverSize(regionBitmap, targetWidth, targetHeight)
+    }
 
-    // 区域解码失败时退回整图解码，尺寸仍受 sampleSize 约束。
-    return runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
+    // 区域解码失败时退回整图解码，尺寸仍受 sampleSize 与目标尺寸收口约束。
+    val fullBitmap = runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull()
+        ?: return null
+    return clampDecodedCoverSize(fullBitmap, targetWidth, targetHeight)
+}
+
+internal fun clampDecodedCoverSize(
+    decoded: Bitmap,
+    targetWidth: Int,
+    targetHeight: Int,
+): Bitmap {
+    if (targetWidth <= 0 || targetHeight <= 0 ||
+        decoded.width <= 0 || decoded.height <= 0
+    ) {
+        return decoded
+    }
+    val coverScale = maxOf(
+        targetWidth.toFloat() / decoded.width.toFloat(),
+        targetHeight.toFloat() / decoded.height.toFloat(),
+    )
+    if (coverScale >= 0.9f) return decoded
+    val scaledW = (decoded.width * coverScale).roundToInt().coerceAtLeast(1)
+    val scaledH = (decoded.height * coverScale).roundToInt().coerceAtLeast(1)
+    val scaled = runCatching {
+        Bitmap.createScaledBitmap(decoded, scaledW, scaledH, true)
+    }.getOrNull() ?: return decoded
+    if (scaled !== decoded) {
+        decoded.recycle()
+    }
+    return scaled
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.schedule.presentation.ScheduleHomeStateScreen
@@ -21,13 +22,16 @@ import com.star.schedule.feature.settings.presentation.StartupHintRoute
 import com.star.schedule.feature.settings.presentation.StartupHintViewModel
 import com.star.schedule.feature.update.presentation.StartupUpdateRoute
 import com.star.schedule.feature.update.presentation.StartupUpdateViewModel
+import com.star.schedule.feature.wallpaper.domain.SweepTarget
 import com.star.schedule.feature.wallpaper.domain.WallpaperState
 import com.star.schedule.feature.wallpaper.domain.seedArgb
 import com.star.schedule.feature.wallpaper.presentation.WallpaperSweepEffectBox
+import com.star.schedule.feature.wallpaper.presentation.WallpaperSweepStore
 import com.star.schedule.feature.wallpaper.presentation.warmFullScreenWallpaperBitmap
 import com.star.schedule.feature.wallpaper.presentation.warmGeneratedWallpaperBitmap
 import com.star.schedule.feature.wallpaper.presentation.warmWallpaperLuminanceProfile
 import com.star.schedule.platform.display.rememberScreenCornerRadius
+import androidx.compose.ui.unit.IntSize
 
 @Composable
 fun StarScheduleApp(
@@ -39,6 +43,7 @@ fun StarScheduleApp(
     onSoftwareUpdateClick: () -> Unit,
 ) {
     val homeState by scheduleHomeViewModel.uiState.collectAsStateWithLifecycle()
+    val directStoreSweep by WallpaperSweepStore.pendingEvent.collectAsStateWithLifecycle()
     val startupHintState by startupHintViewModel.uiState.collectAsStateWithLifecycle()
     // 锁存：课表首次加载完成后一直放行启动弹窗；切课表重新加载或旋转屏幕时不收回。
     var homeContentReady by rememberSaveable { mutableStateOf(false) }
@@ -51,25 +56,29 @@ fun StarScheduleApp(
     }
 
     val appContext = LocalContext.current.applicationContext
+    val windowContainerSize = LocalWindowInfo.current.containerSize
     val screenCornerRadius = rememberScreenCornerRadius()
 
-    // 从壁纸预览页返回主页时，若上游流因后台超时正在做几毫秒的重订阅加载，
-    // 先沿用最近一次就绪的课表网格与旧壁纸保持静止，待最新状态就绪后再正式起跑 Sweep 光波。
+    // 同步读取 WallpaperSweepStore.pendingEvent，避免从预览页返回主页首帧因 WhileSubscribed 重订阅延迟而漏读事件。
     val pendingSweep = homeState.sweepEvent
-    val displayHomeState = if (
-        homeState.isLoading &&
+        ?: directStoreSweep?.takeIf { event ->
+            val knownTimetableId = homeState.timetableId ?: lastReadyHomeState?.timetableId
+            event.target == SweepTarget.SCHEDULE_HOME &&
+                (knownTimetableId == null || event.timetableId == knownTimetableId)
+        }
+    val canReuseCachedReadyHome = homeState.isLoading &&
         pendingSweep != null &&
         lastReadyHomeState?.timetableId == pendingSweep.timetableId
-    ) {
+    val displayHomeState = if (canReuseCachedReadyHome) {
         lastReadyHomeState!!
     } else {
         homeState
     }
-    val activeHomeSweep = if (!homeState.isLoading) pendingSweep else null
-    val outerWallpaperState = if (homeState.isLoading && pendingSweep != null) {
-        pendingSweep.previousWallpaper
-    } else {
-        homeState.wallpaperState
+    val activeHomeSweep = if (!displayHomeState.isLoading) pendingSweep else null
+    val outerWallpaperState = when {
+        pendingSweep != null && displayHomeState.isLoading -> pendingSweep.previousWallpaper
+        pendingSweep != null -> pendingSweep.newWallpaper
+        else -> homeState.wallpaperState
     }
     val outerSeedColor = outerWallpaperState.seedArgb?.let(::Color)
 
@@ -85,27 +94,38 @@ fun StarScheduleApp(
                 cornerRadius = screenCornerRadius,
                 anticipationSeconds = HomeSweepAnticipationSec,
                 loadAccentColors = scheduleHomeViewModel::loadWallpaperAccents,
-                preloadWallpaper = { stateToWarm, size ->
+                preloadWallpaper = { stateToWarm, boxSize ->
+                    // 与 WallpaperBackground / rememberWallpaperForegroundColors 严格使用同一套窗口容器尺寸作为缓存键。
+                    val targetW = if (windowContainerSize.width > 0) {
+                        windowContainerSize.width
+                    } else {
+                        boxSize.width
+                    }
+                    val targetH = if (windowContainerSize.height > 0) {
+                        windowContainerSize.height
+                    } else {
+                        boxSize.height
+                    }
                     when (stateToWarm) {
                         WallpaperState.None -> Unit
                         is WallpaperState.Ready -> {
                             warmFullScreenWallpaperBitmap(
                                 path = stateToWarm.localPath,
                                 cacheKey = stateToWarm.contentHash,
-                                targetWidth = size.width,
-                                targetHeight = size.height,
+                                targetWidth = targetW,
+                                targetHeight = targetH,
                             )
                             warmWallpaperLuminanceProfile(
                                 state = stateToWarm,
-                                windowWidth = size.width,
-                                windowHeight = size.height,
+                                windowWidth = targetW,
+                                windowHeight = targetH,
                             )
                         }
                         is WallpaperState.Generated -> {
                             warmGeneratedWallpaperBitmap(
                                 context = appContext,
                                 design = stateToWarm.design,
-                                targetSize = size,
+                                targetSize = IntSize(targetW, targetH),
                             )
                         }
                     }

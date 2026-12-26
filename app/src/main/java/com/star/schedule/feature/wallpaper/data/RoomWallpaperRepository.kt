@@ -151,7 +151,8 @@ class RoomWallpaperRepository(
                                     path = file.absolutePath,
                                     contentHash = hash,
                                     scrimEnabled = entry.scrimEnabled,
-                                    seedArgb = entry.seedArgb,
+                                    seedArgb = entry.seedArgb
+                                        ?: WallpaperSeedColorExtractor.extract(file),
                                 )
                             } else {
                                 null
@@ -196,7 +197,8 @@ class RoomWallpaperRepository(
                                     path = file.absolutePath,
                                     contentHash = hash,
                                     scrimEnabled = entry.scrimEnabled,
-                                    seedArgb = entry.seedArgb,
+                                    seedArgb = entry.seedArgb
+                                        ?: WallpaperSeedColorExtractor.extract(file),
                                 ),
                                 sizeBytes = file.length().coerceAtLeast(0L),
                                 inUse = hash in activeHashes,

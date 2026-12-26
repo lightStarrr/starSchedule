@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -66,6 +67,21 @@ class ScheduleHomeViewModel(
 
     private val weekOverride = MutableStateFlow<WeekSelectionOverride?>(null)
 
+    @Volatile
+    private var lastKnownWallpaper: Pair<Long, WallpaperState>? = null
+
+    private fun initialWallpaperFor(timetableId: Long): WallpaperState {
+        WallpaperSweepStore.pendingEvent.value
+            ?.takeIf {
+                it.target == SweepTarget.SCHEDULE_HOME && it.timetableId == timetableId
+            }
+            ?.let { return it.newWallpaper }
+        return lastKnownWallpaper
+            ?.takeIf { it.first == timetableId }
+            ?.second
+            ?: WallpaperState.None
+    }
+
     private val timetableBundle: Flow<HomeTimetableBundle> =
         scheduleRepository.observeCurrentTimetableId().flatMapLatest { timetableId ->
             if (timetableId == null) {
@@ -84,7 +100,9 @@ class ScheduleHomeViewModel(
                     scheduleRepository.observeTimetable(timetableId),
                     scheduleRepository.observeCourses(timetableId),
                     scheduleRepository.observeLessonTimes(timetableId),
-                    wallpaperRepository.observe(timetableId).onStart { emit(WallpaperState.None) },
+                    wallpaperRepository.observe(timetableId)
+                        .onEach { latest -> lastKnownWallpaper = timetableId to latest }
+                        .onStart { emit(initialWallpaperFor(timetableId)) },
                 ) { timetable, courses, lessonTimes, wallpaperState ->
                     HomeTimetableBundle(
                         isLoading = false,
@@ -102,7 +120,7 @@ class ScheduleHomeViewModel(
                             timetable = null,
                             courses = emptyList(),
                             lessonTimes = emptyList(),
-                            wallpaperState = WallpaperState.None,
+                            wallpaperState = initialWallpaperFor(timetableId),
                         ),
                     )
                 }

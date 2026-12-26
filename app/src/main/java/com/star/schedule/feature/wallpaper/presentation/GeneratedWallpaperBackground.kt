@@ -143,17 +143,18 @@ internal fun GeneratedWallpaperBackground(
 
     val context = LocalContext.current
     val fontFile = remember(context) { NotoEmojiFontResource.fontFile(context.filesDir) }
-    val cachedTypeface = remember(fontFile) { EmojiTypefaceLoader.peekCached(fontFile) }
+    val cachedTypeface = EmojiTypefaceLoader.peekCached(fontFile)
     // 字体加载完成前保持 null，绝不回退到系统默认字体，避免先画系统彩色 emoji 再跳变到 Noto Emoji。
     val typeface by produceState<Typeface?>(
         initialValue = cachedTypeface,
         key1 = fontFile,
     ) {
         if (value != null) return@produceState
-        value = withContext(Dispatchers.IO) {
-            fontFile.takeIf(File::isFile)
-                ?.let { runCatching { EmojiTypefaceLoader.load(it) }.getOrNull() }
-        }
+        value = EmojiTypefaceLoader.peekCached(fontFile)
+            ?: withContext(Dispatchers.IO) {
+                fontFile.takeIf(File::isFile)
+                    ?.let { runCatching { EmojiTypefaceLoader.load(it) }.getOrNull() }
+            }
     }
 
     val fixedSize = preferredSizePx?.takeIf { it.width > 0 && it.height > 0 }
@@ -163,20 +164,18 @@ internal fun GeneratedWallpaperBackground(
         computeEmojiRenderPlan(effectiveSize, previewViewport)
     }
 
-    val loadedTypeface = typeface
-    val cachedBitmap = remember(spec, renderPlan, loadedTypeface) {
-        if (loadedTypeface != null && !renderPlan.isEmpty) {
-            peekCachedEmojiWallpaper(
-                spec = spec,
-                width = renderPlan.bitmapWidth,
-                height = renderPlan.bitmapHeight,
-                typeface = loadedTypeface,
-                layoutWidth = renderPlan.layoutWidth,
-                layoutHeight = renderPlan.layoutHeight,
-            )
-        } else {
-            null
-        }
+    val loadedTypeface = cachedTypeface ?: typeface
+    val cachedBitmap = if (loadedTypeface != null && !renderPlan.isEmpty) {
+        peekCachedEmojiWallpaper(
+            spec = spec,
+            width = renderPlan.bitmapWidth,
+            height = renderPlan.bitmapHeight,
+            typeface = loadedTypeface,
+            layoutWidth = renderPlan.layoutWidth,
+            layoutHeight = renderPlan.layoutHeight,
+        )
+    } else {
+        null
     }
     var renderedSpec by remember { mutableStateOf<EmojiWallpaperSpec?>(null) }
     val bitmap by produceState<Bitmap?>(
@@ -221,6 +220,9 @@ internal fun GeneratedWallpaperBackground(
     }
 
     val displayBitmap = cachedBitmap ?: bitmap
+    val fontExists = remember(fontFile) { fontFile.isFile }
+    ReportSweepContentReady(isReady = !fontExists || displayBitmap != null)
+
     Box(
         modifier
             .fillMaxSize()
