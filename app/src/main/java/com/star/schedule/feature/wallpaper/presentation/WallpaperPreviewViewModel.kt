@@ -198,6 +198,14 @@ class WallpaperPreviewViewModel(
             val previousWallpaper = runCatching {
                 wallpaperRepository.snapshotForTransition(timetableId)
             }.getOrDefault(WallpaperState.None)
+            val currentTimetableId = runCatching {
+                scheduleRepository.observeCurrentTimetableId().firstOrNull()
+            }.getOrNull()
+            val destination = if (currentTimetableId == timetableId) {
+                SweepTarget.SCHEDULE_HOME
+            } else {
+                SweepTarget.TIMETABLE_SETTINGS_PREVIEW
+            }
 
             val result = when {
                 state.stagedPath != null -> wallpaperRepository.applyStaged(
@@ -220,28 +228,26 @@ class WallpaperPreviewViewModel(
                     state.stagedPath?.let(wallpaperRepository::discardStaged)
                     stagedPath = null
 
-                    val currentTimetableId = runCatching {
-                        scheduleRepository.observeCurrentTimetableId().firstOrNull()
-                    }.getOrNull()
-                    val destination = if (currentTimetableId == timetableId) {
-                        SweepTarget.SCHEDULE_HOME
-                    } else {
-                        SweepTarget.TIMETABLE_SETTINGS_PREVIEW
+                    val newWallpaper = when {
+                        state.design != null -> WallpaperState.Generated(
+                            state.design.copy(
+                                blurRadius = if (state.blurEnabled) state.blurRadius else 0f,
+                                scrimEnabled = state.scrimEnabled,
+                            ),
+                        )
+                        state.stagedPath == null -> WallpaperState.None
+                        else -> runCatching {
+                            wallpaperRepository.observe(timetableId).firstOrNull()
+                        }.getOrNull() ?: WallpaperState.None
                     }
-                    val newWallpaper = runCatching {
-                        wallpaperRepository.observe(timetableId).firstOrNull()
-                    }.getOrNull() ?: WallpaperState.None
-                    val accentColors = runCatching {
-                        wallpaperRepository.extractAccentColors(newWallpaper)
-                    }.getOrDefault(emptyList())
-
+                    // 紧随落库立即发布 Sweep 事件，不在此处阻塞等待多色聚类，
+                    // 避免后台仍处于订阅期的设置页或主页先收到 Room 新壁纸而尚未拿到 Sweep 事件。
                     WallpaperSweepStore.publish(
                         timetableId = timetableId,
                         target = destination,
                         previousWallpaper = previousWallpaper,
                         newWallpaper = newWallpaper,
                         direction = SweepDirection.TOP,
-                        accentColorsArgb = accentColors,
                     )
                     edit.update {
                         it.copy(

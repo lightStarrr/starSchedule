@@ -124,6 +124,7 @@ import com.star.schedule.feature.timetable.presentation.components.TimetableActi
 import com.star.schedule.feature.timetable.presentation.components.TimetableCardActionOverlay
 import com.star.schedule.feature.timetable.presentation.components.WallpaperSettingsCard
 import com.star.schedule.feature.wallpaper.domain.RecentWallpaper
+import com.star.schedule.feature.wallpaper.domain.SweepTarget
 import com.star.schedule.feature.wallpaper.domain.WallpaperState
 import com.star.schedule.feature.wallpaper.domain.WallpaperSweepEvent
 import com.star.schedule.feature.wallpaper.domain.seedArgb
@@ -131,6 +132,7 @@ import com.star.schedule.feature.wallpaper.domain.showsScrim
 import com.star.schedule.feature.wallpaper.presentation.GeneratedWallpaperBackground
 import com.star.schedule.feature.wallpaper.presentation.WallpaperOption
 import com.star.schedule.feature.wallpaper.presentation.WallpaperSweepEffectBox
+import com.star.schedule.feature.wallpaper.presentation.WallpaperSweepStore
 import com.star.schedule.feature.wallpaper.presentation.WallpaperThumbnail
 import com.star.schedule.feature.wallpaper.presentation.recentWallpaperOptions
 import com.star.schedule.feature.wallpaper.presentation.warmGeneratedWallpaperBitmap
@@ -147,6 +149,17 @@ fun TimetableSettingsRoute(
     onCreateTimetable: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingStoreSweep by WallpaperSweepStore.pendingEvent.collectAsStateWithLifecycle()
+    val effectiveState = remember(state, pendingStoreSweep) {
+        val external = pendingStoreSweep?.takeIf {
+            it.target == SweepTarget.TIMETABLE_SETTINGS_PREVIEW
+        }
+        if (state.sweepEvent == null && external != null) {
+            state.copy(sweepEvent = external)
+        } else {
+            state
+        }
+    }
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         viewModel.selectRecentFailed.collect {
@@ -158,7 +171,7 @@ fun TimetableSettingsRoute(
         }
     }
     TimetableSettingsScreen(
-        state = state,
+        state = effectiveState,
         onBack = onBack,
         onApply = viewModel::apply,
         onWallpaperClick = onOpenWallpaper,
@@ -877,86 +890,89 @@ private fun TimetablePreviewCard(
         ),
         label = "timetableCardScrim",
     )
-    val seedColor = wallpaper.seedArgb?.let(::Color)
 
-    // 外框独立于内部折射纹理层绘制，避免蓄力向心吸合采样时将 2dp 边框线沿边缘 CLAMP 拉伸出重影。
-    StarScheduleTheme(
-        dynamicColor = wallpaper is WallpaperState.None,
-        seedColor = seedColor,
-    ) {
-        val border = when {
-            applied -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-            wallpaper is WallpaperState.None ->
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            else -> null
-        }
-        Box(
-            modifier = Modifier
-                .previewCardSize(progress, maxWidth, maxHeight)
-                .onGloballyPositioned {
-                    val rect = it.boundsInRoot()
-                    boundsRef[0] = rect
-                    onScrimmedBoundsChanged?.invoke(rect)
-                }
-                // clip 必须排在 clickable 前面：水波纹画在 clickable 那一层，
-                // 顺序反了就是矩形的按压反馈盖在圆角卡片上。
-                .clip(cardShape)
-                .then(
-                    if (border != null) {
-                        Modifier.border(border, cardShape)
-                    } else {
-                        Modifier
-                    },
-                )
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = { onLongPress(boundsRef[0]) },
-                )
-                // 长按菜单遮罩在绘制阶段读取透明值，避免淡入淡出期间每帧重组整个预览卡片。
-                .drawWithContent {
-                    drawContent()
-                    val alpha = scrimAlpha.value
-                    if (alpha > 0f) {
-                        drawRect(color = scrimColor.copy(alpha = alpha))
-                    }
-                },
-        ) {
-            WallpaperSweepEffectBox(
-                currentWallpaper = wallpaper,
-                event = sweepEvent,
-                onConsumeEvent = onConsumeSweepEvent,
-                cornerRadius = corner,
-                anticipationSeconds = PreviewCardSweepAnticipationSec,
-                loadAccentColors = loadWallpaperAccents,
-                preloadWallpaper = { stateToWarm, _ ->
-                    when (stateToWarm) {
-                        WallpaperState.None -> Unit
-                        is WallpaperState.Ready -> {
-                            warmWallpaperThumbnailBitmap(
-                                path = stateToWarm.localPath,
-                                cacheKey = stateToWarm.contentHash,
-                                targetPx = maxOf(cardSizePx.width, cardSizePx.height),
-                            )
-                        }
-                        is WallpaperState.Generated -> {
-                            warmGeneratedWallpaperBitmap(
-                                context = appContext,
-                                design = stateToWarm.design,
-                                targetSize = cardSizePx,
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            ) { frameWallpaper ->
-                TimetablePreviewCardSurface(
-                    preview = preview,
-                    wallpaper = frameWallpaper,
-                    cardShape = cardShape,
-                    cardSizePx = cardSizePx,
-                )
+    Box(
+        modifier = Modifier
+            .previewCardSize(progress, maxWidth, maxHeight)
+            .onGloballyPositioned {
+                val rect = it.boundsInRoot()
+                boundsRef[0] = rect
+                onScrimmedBoundsChanged?.invoke(rect)
             }
+            // clip 必须排在 clickable 前面：水波纹画在 clickable 那一层，
+            // 顺序反了就是矩形的按压反馈盖在圆角卡片上。
+            .clip(cardShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = { onLongPress(boundsRef[0]) },
+            )
+            // 长按菜单遮罩在绘制阶段读取透明值，避免淡入淡出期间每帧重组整个预览卡片。
+            .drawWithContent {
+                drawContent()
+                val alpha = scrimAlpha.value
+                if (alpha > 0f) {
+                    drawRect(color = scrimColor.copy(alpha = alpha))
+                }
+            },
+    ) {
+        WallpaperSweepEffectBox(
+            currentWallpaper = wallpaper,
+            event = sweepEvent,
+            onConsumeEvent = onConsumeSweepEvent,
+            cornerRadius = corner,
+            anticipationSeconds = PreviewCardSweepAnticipationSec,
+            loadAccentColors = loadWallpaperAccents,
+            preloadWallpaper = { stateToWarm, _ ->
+                when (stateToWarm) {
+                    WallpaperState.None -> Unit
+                    is WallpaperState.Ready -> {
+                        warmWallpaperThumbnailBitmap(
+                            path = stateToWarm.localPath,
+                            cacheKey = stateToWarm.contentHash,
+                            targetPx = maxOf(cardSizePx.width, cardSizePx.height),
+                        )
+                    }
+                    is WallpaperState.Generated -> {
+                        warmGeneratedWallpaperBitmap(
+                            context = appContext,
+                            design = stateToWarm.design,
+                            targetSize = cardSizePx,
+                        )
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            // 外框独立于内部折射纹理层绘制，既避免蓄力向心吸合把 2dp 边框线沿边缘 CLAMP 拉伸，
+            // 又跟随 displayedWallpaper 在波前清场后再切换边框色，不在波纹出现前抢先变色。
+            overlay = { displayedWallpaper ->
+                val displayedSeed = displayedWallpaper.seedArgb?.let(::Color)
+                StarScheduleTheme(
+                    dynamicColor = displayedWallpaper is WallpaperState.None,
+                    seedColor = displayedSeed,
+                ) {
+                    val border = when {
+                        applied -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                        displayedWallpaper is WallpaperState.None ->
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        else -> null
+                    }
+                    if (border != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .border(border, cardShape),
+                        )
+                    }
+                }
+            },
+        ) { frameWallpaper ->
+            TimetablePreviewCardSurface(
+                preview = preview,
+                wallpaper = frameWallpaper,
+                cardShape = cardShape,
+                cardSizePx = cardSizePx,
+            )
         }
     }
 }

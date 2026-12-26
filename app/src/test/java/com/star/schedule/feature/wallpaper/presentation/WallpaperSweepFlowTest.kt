@@ -9,9 +9,11 @@ import com.star.schedule.core.database.entity.LessonTimeTemplateItemEntity
 import com.star.schedule.core.database.entity.TimetableEntity
 import com.star.schedule.core.model.ScheduledCourse
 import com.star.schedule.feature.schedule.domain.ScheduleRepository
+import com.star.schedule.feature.schedule.presentation.ScheduleHomeViewModel
 import com.star.schedule.feature.settings.domain.SettingsRepository
 import com.star.schedule.feature.settings.domain.TimetablePreview
 import com.star.schedule.feature.settings.domain.TimetableSummary
+import com.star.schedule.feature.timetable.presentation.TimetableSettingsUiState
 import com.star.schedule.feature.timetable.presentation.TimetableSettingsViewModel
 import com.star.schedule.feature.wallpaper.domain.CachedWallpaper
 import com.star.schedule.feature.wallpaper.domain.RecentWallpaper
@@ -37,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -164,16 +167,126 @@ class WallpaperSweepFlowTest {
         assertEquals(SweepDirection.TOP, published.direction)
         collectJob.cancel()
     }
+
+    @Test
+    fun `selecting recent wallpaper never emits intermediate state with new pending wallpaper before sweep event`() = runTest {
+        val wallpaperRepo = FakeSweepWallpaperRepository(delayApplyMillis = 200L)
+        val settingsRepo = FakeSweepSettingsRepository(
+            currentTimetableId = 1L,
+            previews = listOf(
+                TimetablePreview(
+                    id = 1L,
+                    name = "秋季课表",
+                    hasWeekendCourses = false,
+                    rowHeight = 60,
+                    startDate = "2026-09-07",
+                    blocks = emptyList(),
+                ),
+            ),
+        )
+        val viewModel = TimetableSettingsViewModel(settingsRepo, wallpaperRepo)
+        val emissions = mutableListOf<TimetableSettingsUiState>()
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect { emissions.add(it) }
+        }
+        advanceUntilIdle()
+        emissions.clear()
+
+        val firstRecent = RecentWallpaper.Generated(WallpaperDesign(solidArgb = 0xFF2563EB.toInt()))
+        viewModel.selectRecent(1L, firstRecent)
+        advanceUntilIdle()
+
+        // 任何已经携带乐观选中项 firstRecent 的发射帧，必须同时携带对应的 sweepEvent，绝不能先跳新壁纸再补发事件。
+        val firstPendingStates = emissions.filter { it.pendingWallpapers[1L] == firstRecent }
+        assertTrue(firstPendingStates.isNotEmpty())
+        assertTrue(firstPendingStates.all { it.sweepEvent != null && it.sweepEvent?.newWallpaper == WallpaperState.Generated(firstRecent.design) })
+
+        val firstSweepId = viewModel.uiState.value.sweepEvent!!.id
+        viewModel.consumeSweepEvent(firstSweepId)
+        advanceUntilIdle()
+        emissions.clear()
+
+        val secondRecent = RecentWallpaper.Generated(WallpaperDesign(solidArgb = 0xFFDB2777.toInt()))
+        viewModel.selectRecent(1L, secondRecent)
+        advanceUntilIdle()
+
+        val secondPendingStates = emissions.filter { it.pendingWallpapers[1L] == secondRecent }
+        assertTrue(secondPendingStates.isNotEmpty())
+        assertTrue(
+            secondPendingStates.all {
+                it.sweepEvent != null &&
+                    it.sweepEvent?.previousWallpaper == WallpaperState.Generated(firstRecent.design) &&
+                    it.sweepEvent?.newWallpaper == WallpaperState.Generated(secondRecent.design)
+            },
+        )
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `home view model seeds pending sweep target photo instead of blank none while io observe is still loading`() = runTest {
+        val photoWallpaper = WallpaperState.Ready(
+            localPath = "/data/user/0/com.star.schedule/files/wallpapers/photo.jpg",
+            contentHash = "abc123hash",
+            seedArgb = 0xFF0EA5E9.toInt(),
+            scrimEnabled = true,
+        )
+        WallpaperSweepStore.publish(
+            timetableId = 1L,
+            target = SweepTarget.SCHEDULE_HOME,
+            previousWallpaper = WallpaperState.None,
+            newWallpaper = photoWallpaper,
+            direction = SweepDirection.TOP,
+        )
+
+        // 模拟照片壁纸流仍在 IO 线程做哈希校验尚未吐出首帧的场景（emptyFlow 不发射）。
+        val wallpaperRepo = FakeSweepWallpaperRepository(silentObserve = true)
+        val scheduleRepo = FakeSweepScheduleRepository(currentTimetableId = 1L)
+        val homeViewModel = ScheduleHomeViewModel(scheduleRepo, wallpaperRepo)
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            homeViewModel.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val state = homeViewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertEquals(photoWallpaper, state.wallpaperState)
+        assertNotNull(state.sweepEvent)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `sweep capture gate blocks ready state while async wallpaper bitmaps are pending`() {
+        val gate = SweepCaptureGate(initiallyRecorded = false)
+        assertTrue(gate.isContentReady)
+        assertFalse(gate.recordedReadyFrame)
+
+        gate.acquirePending()
+        assertFalse(gate.isContentReady)
+
+        gate.recordedReadyFrame = true
+        gate.acquirePending()
+        assertFalse(gate.isContentReady)
+        assertFalse(gate.recordedReadyFrame)
+
+        gate.releasePending()
+        assertFalse(gate.isContentReady)
+        gate.releasePending()
+        assertTrue(gate.isContentReady)
+    }
 }
 
-private class FakeSweepWallpaperRepository : WallpaperRepository {
+private class FakeSweepWallpaperRepository(
+    private val delayApplyMillis: Long = 0L,
+    private val silentObserve: Boolean = false,
+) : WallpaperRepository {
     private val states = HashMap<Long, MutableStateFlow<WallpaperState>>()
     private val recents = MutableStateFlow<List<RecentWallpaper>>(listOf(RecentWallpaper.Default))
 
     private fun stateFlow(timetableId: Long): MutableStateFlow<WallpaperState> =
         states.getOrPut(timetableId) { MutableStateFlow(WallpaperState.None) }
 
-    override fun observe(timetableId: Long): Flow<WallpaperState> = stateFlow(timetableId)
+    override fun observe(timetableId: Long): Flow<WallpaperState> =
+        if (silentObserve) emptyFlow() else stateFlow(timetableId)
     override fun observeRecents(): Flow<List<RecentWallpaper>> = recents
     override fun observeCachedWallpapers(): Flow<List<CachedWallpaper>> = flowOf(emptyList())
     override suspend fun deleteCachedWallpaper(wallpaper: RecentWallpaper): Result<Unit> = Result.success(Unit)
@@ -191,6 +304,9 @@ private class FakeSweepWallpaperRepository : WallpaperRepository {
     ): Result<Unit> = Result.success(Unit)
 
     override suspend fun applyRecent(timetableId: Long, recent: RecentWallpaper): Result<Unit> {
+        if (delayApplyMillis > 0L) {
+            kotlinx.coroutines.delay(delayApplyMillis)
+        }
         stateFlow(timetableId).value = when (recent) {
             RecentWallpaper.Default -> WallpaperState.None
             is RecentWallpaper.Generated -> WallpaperState.Generated(recent.design)

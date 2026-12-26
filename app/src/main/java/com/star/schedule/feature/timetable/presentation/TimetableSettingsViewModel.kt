@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -49,10 +50,18 @@ data class TimetableSettingsUiState(
     val sweepEvent: WallpaperSweepEvent? = null,
 )
 
+private data class LocalWallpaperTransitionState(
+    val pendingWallpapers: Map<Long, RecentWallpaper> = emptyMap(),
+    val localSweepEvent: WallpaperSweepEvent? = null,
+)
+
 class TimetableSettingsViewModel(
     private val repository: SettingsRepository,
     private val wallpaperRepository: WallpaperRepository,
 ) : ViewModel() {
+    @Volatile
+    private var lastEmittedWallpapers: Map<Long, WallpaperState> = emptyMap()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val wallpapers: Flow<Map<Long, WallpaperState>> =
         repository.observeTimetablePreviews().flatMapLatest { previews ->
@@ -65,88 +74,94 @@ class TimetableSettingsViewModel(
                     },
                 ) { states -> states.toMap() }
             }
+        }.onEach { latest ->
+            lastEmittedWallpapers = latest
         }
 
     /** 选用最近壁纸失败的一次性事件（UI 弹提示）。 */
     private val _selectRecentFailed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val selectRecentFailed: SharedFlow<Unit> = _selectRecentFailed.asSharedFlow()
 
-    private val pendingWallpapers = MutableStateFlow<Map<Long, RecentWallpaper>>(emptyMap())
-    private val localSweepEvent = MutableStateFlow<WallpaperSweepEvent?>(null)
+    // 将乐观选中壁纸与本地 Sweep 事件绑定在单一原子状态中，避免分步写入与多层嵌套 combine 产生「新壁纸先到、Sweep 事件后到」的中间帧抢跳。
+    private val localTransition = MutableStateFlow(LocalWallpaperTransitionState())
 
     // 连点几个槽位时按点击顺序串行写入，最后一次点击生效。
     private val wallpaperApplyMutex = Mutex()
-
-    private val sweepEvents: Flow<WallpaperSweepEvent?> = combine(
-        localSweepEvent,
-        WallpaperSweepStore.pendingEvent,
-    ) { local, external ->
-        external?.takeIf { it.target == SweepTarget.TIMETABLE_SETTINGS_PREVIEW } ?: local
-    }
 
     val uiState: StateFlow<TimetableSettingsUiState> = combine(
         combine(
             repository.observeTimetablePreviews(),
             repository.observePreference(Constants.PREF_CURRENT_TIMETABLE),
-            // 壁纸流先给一份空表：解码慢一拍也不能让页面一直转圈。
-            wallpapers.onStart { emit(emptyMap()) },
+            // 冷启动先给空表不阻塞首屏；后台超时重订阅时沿用最近一次已知壁纸表避免相邻卡片闪空。
+            wallpapers.onStart { emit(lastEmittedWallpapers) },
         ) { previews, currentValue, wallpapers ->
             Triple(previews, currentValue, wallpapers)
         },
         wallpaperRepository.observeRecents().onStart { emit(emptyList()) },
-        pendingWallpapers,
-        sweepEvents,
-    ) { (previews, currentValue, wallpapers), recents, pending, sweepEvent ->
+        localTransition,
+        WallpaperSweepStore.pendingEvent,
+    ) { (previews, currentValue, wallpapers), recents, transition, externalSweep ->
         val currentId = currentValue?.toLongOrNull()
             ?.takeIf { id -> previews.any { it.id == id } }
             ?: previews.firstOrNull()?.id
+        val resolvedSweep = externalSweep
+            ?.takeIf { it.target == SweepTarget.TIMETABLE_SETTINGS_PREVIEW }
+            ?: transition.localSweepEvent
         TimetableSettingsUiState(
             isLoading = false,
             previews = previews,
             currentId = currentId,
             wallpapers = wallpapers,
             recents = recents,
-            pendingWallpapers = pending,
-            sweepEvent = sweepEvent,
+            pendingWallpapers = transition.pendingWallpapers,
+            sweepEvent = resolvedSweep,
         )
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        TimetableSettingsUiState()
+        TimetableSettingsUiState(),
     )
 
     /**
      * 点最近壁纸格直接选用：「默认」= 清掉该课表壁纸，图片 = 导入该文件。
-     * 先记 pending 让 UI 立刻切选中项，写入完成且仍是最后一次点击后再摘掉，
-     * 避免「先回弹到旧项再跳到新项」的闪烁。
+     * 先在同一原子状态里同时写入 pending 选中项与 Sweep 事件，写入完成且仍是最后一次点击后再摘掉 pending。
      */
     fun selectRecent(timetableId: Long, recent: RecentWallpaper) {
-        val snapshot = uiState.value
+        val currentPersisted = lastEmittedWallpapers[timetableId]
+            ?: uiState.value.wallpapers[timetableId]
+        val currentPending = localTransition.value.pendingWallpapers[timetableId]
         val previousWallpaper = resolvePreviewWallpaperState(
-            persisted = snapshot.wallpapers[timetableId],
-            pending = snapshot.pendingWallpapers[timetableId],
+            persisted = currentPersisted,
+            pending = currentPending,
         )
         val targetWallpaper = resolvePreviewWallpaperState(
-            persisted = snapshot.wallpapers[timetableId],
+            persisted = currentPersisted,
             pending = recent,
         )
         viewModelScope.launch {
             val survivingPrevious = if (previousWallpaper is WallpaperState.Ready &&
-                snapshot.pendingWallpapers[timetableId] == null
+                currentPending == null
             ) {
                 wallpaperRepository.snapshotForTransition(timetableId)
             } else {
                 previousWallpaper
             }
-            pendingWallpapers.update { it + (timetableId to recent) }
-            if (survivingPrevious != targetWallpaper) {
-                localSweepEvent.value = WallpaperSweepEvent(
+            val sweepEvent = if (survivingPrevious != targetWallpaper) {
+                WallpaperSweepEvent(
                     id = WallpaperSweepStore.nextEventId(),
                     timetableId = timetableId,
                     target = SweepTarget.TIMETABLE_SETTINGS_PREVIEW,
                     previousWallpaper = survivingPrevious,
                     newWallpaper = targetWallpaper,
                     direction = SweepDirection.BOTTOM,
+                )
+            } else {
+                null
+            }
+            localTransition.update { current ->
+                current.copy(
+                    pendingWallpapers = current.pendingWallpapers + (timetableId to recent),
+                    localSweepEvent = sweepEvent ?: current.localSweepEvent,
                 )
             }
             wallpaperApplyMutex.withLock {
@@ -171,8 +186,12 @@ class TimetableSettingsViewModel(
     }
 
     private fun removePendingIfCurrent(timetableId: Long, recent: RecentWallpaper) {
-        pendingWallpapers.update { pending ->
-            if (pending[timetableId] == recent) pending - timetableId else pending
+        localTransition.update { current ->
+            if (current.pendingWallpapers[timetableId] == recent) {
+                current.copy(pendingWallpapers = current.pendingWallpapers - timetableId)
+            } else {
+                current
+            }
         }
     }
 
@@ -190,8 +209,12 @@ class TimetableSettingsViewModel(
     }
 
     fun consumeSweepEvent(eventId: Long) {
-        localSweepEvent.update { current ->
-            if (current?.id == eventId) null else current
+        localTransition.update { current ->
+            if (current.localSweepEvent?.id == eventId) {
+                current.copy(localSweepEvent = null)
+            } else {
+                current
+            }
         }
         WallpaperSweepStore.consume(eventId)
     }
