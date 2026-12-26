@@ -1,5 +1,6 @@
 package com.star.schedule.app
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -58,5 +59,11 @@ class TimetableSettingsActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    companion object {
+        fun returnFromWallpaperApplyIntent(context: Context): Intent =
+            Intent(context, TimetableSettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

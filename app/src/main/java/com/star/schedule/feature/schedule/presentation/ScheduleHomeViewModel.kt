@@ -7,8 +7,11 @@ import com.star.schedule.core.database.entity.LessonTimeEntity
 import com.star.schedule.core.database.entity.TimetableEntity
 import com.star.schedule.core.model.ScheduledCourse
 import com.star.schedule.feature.schedule.domain.ScheduleRepository
+import com.star.schedule.feature.wallpaper.domain.SweepTarget
 import com.star.schedule.feature.wallpaper.domain.WallpaperRepository
 import com.star.schedule.feature.wallpaper.domain.WallpaperState
+import com.star.schedule.feature.wallpaper.domain.WallpaperSweepEvent
+import com.star.schedule.feature.wallpaper.presentation.WallpaperSweepStore
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -36,6 +39,7 @@ data class ScheduleHomeUiState(
     val showWeekend: Boolean = false,
     val rowHeightDp: Int = 60,
     val wallpaperState: WallpaperState = WallpaperState.None,
+    val sweepEvent: WallpaperSweepEvent? = null,
 )
 
 private data class HomeTimetableBundle(
@@ -108,7 +112,8 @@ class ScheduleHomeViewModel(
     val uiState: StateFlow<ScheduleHomeUiState> = combine(
         timetableBundle,
         weekOverride,
-    ) { bundle, override ->
+        WallpaperSweepStore.pendingEvent,
+    ) { bundle, override, pendingSweep ->
         val today = todayProvider()
         val semesterStart = resolveSemesterStart(bundle.timetable?.startDate, today)
         val defaultWeek = resolveCurrentWeek(semesterStart, today)
@@ -122,6 +127,10 @@ class ScheduleHomeViewModel(
             defaultWeek
         }
         val weekStartDate = semesterStart.plusWeeks((activeWeek - 1).toLong())
+        val homeSweep = pendingSweep?.takeIf { event ->
+            event.target == SweepTarget.SCHEDULE_HOME &&
+                (bundle.timetableId == null || event.timetableId == bundle.timetableId)
+        }
         ScheduleHomeUiState(
             isLoading = bundle.isLoading,
             timetableId = bundle.timetableId,
@@ -135,6 +144,7 @@ class ScheduleHomeViewModel(
             showWeekend = bundle.courses.any { it.dayOfWeek > 5 },
             rowHeightDp = bundle.timetable?.rowHeight ?: 60,
             wallpaperState = bundle.wallpaperState,
+            sweepEvent = homeSweep,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -180,6 +190,13 @@ class ScheduleHomeViewModel(
             )
         }
     }
+
+    fun consumeSweepEvent(eventId: Long) {
+        WallpaperSweepStore.consume(eventId)
+    }
+
+    suspend fun loadWallpaperAccents(wallpaper: WallpaperState): List<Int> =
+        wallpaperRepository.extractAccentColors(wallpaper)
 
     companion object {
         internal fun resolveSemesterStart(rawStartDate: String?, today: LocalDate): LocalDate =

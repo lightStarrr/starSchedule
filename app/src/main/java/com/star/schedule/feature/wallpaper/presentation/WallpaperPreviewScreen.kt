@@ -37,6 +37,7 @@ import com.star.schedule.core.designsystem.component.CompactPageTopBar
 import com.star.schedule.core.designsystem.navigationBarBottomInset
 import com.star.schedule.core.designsystem.theme.StarScheduleTheme
 import com.star.schedule.feature.schedule.presentation.TimetableGrid
+import com.star.schedule.feature.wallpaper.domain.SweepTarget
 import com.star.schedule.feature.wallpaper.domain.WallpaperBlurSpec
 import com.star.schedule.feature.wallpaper.presentation.components.SolidWallpaperColorIsland
 import com.star.schedule.feature.wallpaper.presentation.components.WallpaperEffectsIsland
@@ -45,7 +46,7 @@ import com.star.schedule.feature.wallpaper.presentation.components.WallpaperEffe
 fun WallpaperPreviewRoute(
     viewModel: WallpaperPreviewViewModel,
     onBack: () -> Unit,
-    onApplied: () -> Unit,
+    onApplied: (SweepTarget) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // 与主页一致：照片取好 seed 后整页用壁纸取色，未就绪时退回动态取色。
@@ -79,7 +80,7 @@ fun WallpaperPreviewRoute(
 private fun WallpaperPreviewScreen(
     state: WallpaperPreviewUiState,
     onBack: () -> Unit,
-    onApplied: () -> Unit,
+    onApplied: (SweepTarget) -> Unit,
     onScrimEnabledChange: (Boolean) -> Unit,
     onBlurEnabledChange: (Boolean) -> Unit,
     onBlurRadiusChange: (Float) -> Unit,
@@ -103,8 +104,10 @@ private fun WallpaperPreviewScreen(
         scrimEnabled = ready?.scrimEnabled ?: true,
     )
 
-    LaunchedEffect(ready?.applied) {
-        if (ready?.applied == true) onApplied()
+    LaunchedEffect(ready?.applied, ready?.appliedDestination) {
+        if (ready?.applied == true) {
+            onApplied(ready.appliedDestination ?: SweepTarget.TIMETABLE_SETTINGS_PREVIEW)
+        }
     }
     LaunchedEffect(ready?.applyFailed) {
         if (ready?.applyFailed == true) {

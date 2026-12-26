@@ -9,15 +9,19 @@ import com.star.schedule.feature.schedule.domain.ScheduleRepository
 import com.star.schedule.feature.timetable.domain.RowHeightPreviewSample
 import com.star.schedule.feature.timetable.domain.timetablePreviewGrid
 import com.star.schedule.feature.wallpaper.domain.StagedWallpaper
+import com.star.schedule.feature.wallpaper.domain.SweepDirection
+import com.star.schedule.feature.wallpaper.domain.SweepTarget
 import com.star.schedule.feature.wallpaper.domain.WallpaperBlurSpec
 import com.star.schedule.feature.wallpaper.domain.WallpaperRepository
 import com.star.schedule.feature.wallpaper.domain.WallpaperDesign
 import com.star.schedule.feature.wallpaper.domain.RecentWallpaper
+import com.star.schedule.feature.wallpaper.domain.WallpaperState
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -38,6 +42,7 @@ sealed interface WallpaperPreviewUiState {
         val isApplying: Boolean,
         val applyFailed: Boolean,
         val applied: Boolean,
+        val appliedDestination: SweepTarget? = null,
         val week: Int,
         val weekStartDate: LocalDate,
         val lessonTimes: List<LessonTimeEntity>,
@@ -56,7 +61,7 @@ sealed interface WallpaperPreviewUiState {
 class WallpaperPreviewViewModel(
     private val timetableId: Long,
     imageUriString: String?,
-    scheduleRepository: ScheduleRepository,
+    private val scheduleRepository: ScheduleRepository,
     private val wallpaperRepository: WallpaperRepository,
     private val initialDesign: WallpaperDesign? = null,
 ) : ViewModel() {
@@ -73,6 +78,7 @@ class WallpaperPreviewViewModel(
         val isApplying: Boolean = false,
         val applyFailed: Boolean = false,
         val applied: Boolean = false,
+        val appliedDestination: SweepTarget? = null,
         val solidArgb: Int? = null,
     )
 
@@ -142,6 +148,7 @@ class WallpaperPreviewViewModel(
                     isApplying = edit.isApplying,
                     applyFailed = edit.applyFailed,
                     applied = edit.applied,
+                    appliedDestination = edit.appliedDestination,
                     week = grid.week,
                     weekStartDate = grid.weekStartDate,
                     lessonTimes = grid.lessonTimes,
@@ -188,6 +195,10 @@ class WallpaperPreviewViewModel(
         if (state.isApplying) return
         edit.update { it.copy(isApplying = true, applyFailed = false) }
         viewModelScope.launch {
+            val previousWallpaper = runCatching {
+                wallpaperRepository.snapshotForTransition(timetableId)
+            }.getOrDefault(WallpaperState.None)
+
             val result = when {
                 state.stagedPath != null -> wallpaperRepository.applyStaged(
                     timetableId = timetableId,
@@ -208,7 +219,37 @@ class WallpaperPreviewViewModel(
                 .onSuccess {
                     state.stagedPath?.let(wallpaperRepository::discardStaged)
                     stagedPath = null
-                    edit.update { it.copy(isApplying = false, applied = true) }
+
+                    val currentTimetableId = runCatching {
+                        scheduleRepository.observeCurrentTimetableId().firstOrNull()
+                    }.getOrNull()
+                    val destination = if (currentTimetableId == timetableId) {
+                        SweepTarget.SCHEDULE_HOME
+                    } else {
+                        SweepTarget.TIMETABLE_SETTINGS_PREVIEW
+                    }
+                    val newWallpaper = runCatching {
+                        wallpaperRepository.observe(timetableId).firstOrNull()
+                    }.getOrNull() ?: WallpaperState.None
+                    val accentColors = runCatching {
+                        wallpaperRepository.extractAccentColors(newWallpaper)
+                    }.getOrDefault(emptyList())
+
+                    WallpaperSweepStore.publish(
+                        timetableId = timetableId,
+                        target = destination,
+                        previousWallpaper = previousWallpaper,
+                        newWallpaper = newWallpaper,
+                        direction = SweepDirection.TOP,
+                        accentColorsArgb = accentColors,
+                    )
+                    edit.update {
+                        it.copy(
+                            isApplying = false,
+                            applied = true,
+                            appliedDestination = destination,
+                        )
+                    }
                 }
                 .onFailure {
                     edit.update { it.copy(isApplying = false, applyFailed = true) }

@@ -7,8 +7,12 @@ import com.star.schedule.core.common.Constants
 import com.star.schedule.feature.settings.domain.SettingsRepository
 import com.star.schedule.feature.settings.domain.TimetablePreview
 import com.star.schedule.feature.wallpaper.domain.RecentWallpaper
+import com.star.schedule.feature.wallpaper.domain.SweepDirection
+import com.star.schedule.feature.wallpaper.domain.SweepTarget
 import com.star.schedule.feature.wallpaper.domain.WallpaperRepository
 import com.star.schedule.feature.wallpaper.domain.WallpaperState
+import com.star.schedule.feature.wallpaper.domain.WallpaperSweepEvent
+import com.star.schedule.feature.wallpaper.presentation.WallpaperSweepStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -41,6 +45,8 @@ data class TimetableSettingsUiState(
     val recents: List<RecentWallpaper> = emptyList(),
     /** 点了还没写完的选用，键是课表 id；UI 按它乐观显示选中项。 */
     val pendingWallpapers: Map<Long, RecentWallpaper> = emptyMap(),
+    /** 待在顶部课表预览卡播放的换壁纸 Sweep 光波事件。 */
+    val sweepEvent: WallpaperSweepEvent? = null,
 )
 
 class TimetableSettingsViewModel(
@@ -66,18 +72,31 @@ class TimetableSettingsViewModel(
     val selectRecentFailed: SharedFlow<Unit> = _selectRecentFailed.asSharedFlow()
 
     private val pendingWallpapers = MutableStateFlow<Map<Long, RecentWallpaper>>(emptyMap())
+    private val localSweepEvent = MutableStateFlow<WallpaperSweepEvent?>(null)
 
     // 连点几个槽位时按点击顺序串行写入，最后一次点击生效。
     private val wallpaperApplyMutex = Mutex()
 
+    private val sweepEvents: Flow<WallpaperSweepEvent?> = combine(
+        localSweepEvent,
+        WallpaperSweepStore.pendingEvent,
+    ) { local, external ->
+        external?.takeIf { it.target == SweepTarget.TIMETABLE_SETTINGS_PREVIEW } ?: local
+    }
+
     val uiState: StateFlow<TimetableSettingsUiState> = combine(
-        repository.observeTimetablePreviews(),
-        repository.observePreference(Constants.PREF_CURRENT_TIMETABLE),
-        // 壁纸流先给一份空表：解码慢一拍也不能让页面一直转圈。
-        wallpapers.onStart { emit(emptyMap()) },
+        combine(
+            repository.observeTimetablePreviews(),
+            repository.observePreference(Constants.PREF_CURRENT_TIMETABLE),
+            // 壁纸流先给一份空表：解码慢一拍也不能让页面一直转圈。
+            wallpapers.onStart { emit(emptyMap()) },
+        ) { previews, currentValue, wallpapers ->
+            Triple(previews, currentValue, wallpapers)
+        },
         wallpaperRepository.observeRecents().onStart { emit(emptyList()) },
         pendingWallpapers,
-    ) { previews, currentValue, wallpapers, recents, pending ->
+        sweepEvents,
+    ) { (previews, currentValue, wallpapers), recents, pending, sweepEvent ->
         val currentId = currentValue?.toLongOrNull()
             ?.takeIf { id -> previews.any { it.id == id } }
             ?: previews.firstOrNull()?.id
@@ -88,6 +107,7 @@ class TimetableSettingsViewModel(
             wallpapers = wallpapers,
             recents = recents,
             pendingWallpapers = pending,
+            sweepEvent = sweepEvent,
         )
     }.stateIn(
         viewModelScope,
@@ -101,8 +121,34 @@ class TimetableSettingsViewModel(
      * 避免「先回弹到旧项再跳到新项」的闪烁。
      */
     fun selectRecent(timetableId: Long, recent: RecentWallpaper) {
+        val snapshot = uiState.value
+        val previousWallpaper = resolvePreviewWallpaperState(
+            persisted = snapshot.wallpapers[timetableId],
+            pending = snapshot.pendingWallpapers[timetableId],
+        )
+        val targetWallpaper = resolvePreviewWallpaperState(
+            persisted = snapshot.wallpapers[timetableId],
+            pending = recent,
+        )
         viewModelScope.launch {
+            val survivingPrevious = if (previousWallpaper is WallpaperState.Ready &&
+                snapshot.pendingWallpapers[timetableId] == null
+            ) {
+                wallpaperRepository.snapshotForTransition(timetableId)
+            } else {
+                previousWallpaper
+            }
             pendingWallpapers.update { it + (timetableId to recent) }
+            if (survivingPrevious != targetWallpaper) {
+                localSweepEvent.value = WallpaperSweepEvent(
+                    id = WallpaperSweepStore.nextEventId(),
+                    timetableId = timetableId,
+                    target = SweepTarget.TIMETABLE_SETTINGS_PREVIEW,
+                    previousWallpaper = survivingPrevious,
+                    newWallpaper = targetWallpaper,
+                    direction = SweepDirection.BOTTOM,
+                )
+            }
             wallpaperApplyMutex.withLock {
                 try {
                     wallpaperRepository.applyRecent(timetableId, recent)
@@ -142,6 +188,35 @@ class TimetableSettingsViewModel(
     fun delete(timetableId: Long) {
         viewModelScope.launch { repository.deleteTimetable(timetableId) }
     }
+
+    fun consumeSweepEvent(eventId: Long) {
+        localSweepEvent.update { current ->
+            if (current?.id == eventId) null else current
+        }
+        WallpaperSweepStore.consume(eventId)
+    }
+
+    suspend fun loadWallpaperAccents(wallpaper: WallpaperState): List<Int> =
+        wallpaperRepository.extractAccentColors(wallpaper)
+}
+
+/** 结合持久化的壁纸与尚未写完的乐观切换，让顶部预览卡点击最近壁纸时立即跟随变色。 */
+internal fun resolvePreviewWallpaperState(
+    persisted: WallpaperState?,
+    pending: RecentWallpaper?,
+): WallpaperState = when (pending) {
+    null -> persisted ?: WallpaperState.None
+    RecentWallpaper.Default -> WallpaperState.None
+    is RecentWallpaper.Generated -> WallpaperState.Generated(pending.design)
+    is RecentWallpaper.Image -> WallpaperState.Ready(
+        localPath = pending.path,
+        contentHash = pending.contentHash,
+        seedArgb = pending.seedArgb
+            ?: (persisted as? WallpaperState.Ready)
+                ?.takeIf { it.contentHash == pending.contentHash }
+                ?.seedArgb,
+        scrimEnabled = pending.scrimEnabled,
+    )
 }
 
 private fun WallpaperState.matches(recent: RecentWallpaper): Boolean = when (recent) {

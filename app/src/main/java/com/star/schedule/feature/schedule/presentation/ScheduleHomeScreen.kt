@@ -86,6 +86,25 @@ fun ScheduleHomeRoute(
         if (!state.isLoading) currentOnContentReady()
     }
 
+    ScheduleHomeStateScreen(
+        state = state,
+        wallpaperOverride = state.wallpaperState,
+        onTimetableSettingsClick = onTimetableSettingsClick,
+        onSettingsClick = onSettingsClick,
+        onPreviousWeekClick = viewModel::previousWeek,
+        onNextWeekClick = viewModel::nextWeek,
+    )
+}
+
+@Composable
+internal fun ScheduleHomeStateScreen(
+    state: ScheduleHomeUiState,
+    wallpaperOverride: WallpaperState,
+    onTimetableSettingsClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onPreviousWeekClick: () -> Unit,
+    onNextWeekClick: () -> Unit,
+) {
     val weekEndDate = state.weekStartDate.plusDays(6)
     ScheduleHomeScreen(
         currentWeek = state.currentWeek,
@@ -103,11 +122,11 @@ fun ScheduleHomeRoute(
         weekStartDate = state.weekStartDate,
         showWeekend = state.showWeekend,
         rowHeight = state.rowHeightDp.dp,
-        wallpaperState = state.wallpaperState,
+        wallpaperState = wallpaperOverride,
         onTimetableSettingsClick = onTimetableSettingsClick,
         onSettingsClick = onSettingsClick,
-        onPreviousWeekClick = viewModel::previousWeek,
-        onNextWeekClick = viewModel::nextWeek,
+        onPreviousWeekClick = onPreviousWeekClick,
+        onNextWeekClick = onNextWeekClick,
         onSelectWeekClick = {},
     )
 }

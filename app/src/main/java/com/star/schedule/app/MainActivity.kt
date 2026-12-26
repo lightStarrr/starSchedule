@@ -1,5 +1,6 @@
 package com.star.schedule.app
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -86,5 +87,11 @@ class MainActivity : ComponentActivity() {
         if (RecentsTaskVisibility.hideFromRecents) {
             RecentsTaskVisibility.apply(this, excluded = true)
         }
+    }
+
+    companion object {
+        fun returnFromWallpaperApplyIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

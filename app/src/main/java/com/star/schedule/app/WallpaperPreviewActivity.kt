@@ -14,6 +14,7 @@ import com.star.schedule.feature.wallpaper.presentation.WallpaperPreviewRoute
 import com.star.schedule.feature.wallpaper.presentation.WallpaperPreviewViewModel
 import com.star.schedule.feature.wallpaper.presentation.WallpaperPreviewViewModelFactory
 import com.star.schedule.platform.systembar.installEdgeToEdge
+import com.star.schedule.feature.wallpaper.domain.SweepTarget
 import com.star.schedule.feature.wallpaper.domain.WallpaperDesign
 import kotlinx.serialization.json.Json
 
@@ -55,8 +56,16 @@ class WallpaperPreviewActivity : ComponentActivity() {
             WallpaperPreviewRoute(
                 viewModel = viewModel,
                 onBack = ::finish,
-                onApplied = {
+                onApplied = { destination ->
                     setResult(Activity.RESULT_OK)
+                    when (destination) {
+                        SweepTarget.SCHEDULE_HOME -> startActivity(
+                            MainActivity.returnFromWallpaperApplyIntent(this),
+                        )
+                        SweepTarget.TIMETABLE_SETTINGS_PREVIEW -> startActivity(
+                            TimetableSettingsActivity.returnFromWallpaperApplyIntent(this),
+                        )
+                    }
                     finish()
                 },
             )
