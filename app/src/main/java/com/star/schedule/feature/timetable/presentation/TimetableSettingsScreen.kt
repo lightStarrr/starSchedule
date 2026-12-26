@@ -970,7 +970,6 @@ private fun TimetablePreviewCard(
             TimetablePreviewCardSurface(
                 preview = preview,
                 wallpaper = frameWallpaper,
-                cardShape = cardShape,
                 cardSizePx = cardSizePx,
             )
         }
@@ -981,18 +980,18 @@ private fun TimetablePreviewCard(
 private fun TimetablePreviewCardSurface(
     preview: TimetablePreview,
     wallpaper: WallpaperState,
-    cardShape: RoundedCornerShape,
     cardSizePx: IntSize,
 ) {
     val seedColor = wallpaper.seedArgb?.let(::Color)
     // 每张预览卡独立按自身壁纸取色，与课表主页的 StarScheduleTheme 保持一致。
+    // 注意此处必须铺满完整矩形（圆角统一由外层 TimetablePreviewCard 的 clip(cardShape) 裁切），
+    // 否则离屏快照四角会被裁成透明黑像素，光波初期向心蓄力采样时会在底部左右圆角内侧拉出黑块。
     StarScheduleTheme(
         dynamicColor = wallpaper is WallpaperState.None,
         seedColor = seedColor,
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            shape = cardShape,
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
