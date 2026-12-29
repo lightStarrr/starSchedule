@@ -1,6 +1,6 @@
 name: Release
 
-# 打 v* 标签即出正式版：签名包 + mapping.txt + 校验和，三者挂在同一个 Release 上。
+# 打 v* 标签即出正式版：主应用与 wakeup-proxy 签名包 + mapping.txt + 校验和，挂在同一个 Release 上。
 on:
   push:
     tags:
@@ -83,7 +83,7 @@ jobs:
           STAR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           STAR_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8"
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleRelease :wakeup-proxy:assembleRelease --stacktrace
 
       - name: 校验产物
         id: verify
@@ -94,6 +94,12 @@ jobs:
           APK=$(ls app/build/outputs/apk/release/*.apk | grep -v -- -unsigned | head -n 1)
           if [ -z "$APK" ]; then
             echo "::error::没有产出已签名的 release APK，检查签名配置"
+            exit 1
+          fi
+
+          PROXY_APK=$(ls wakeup-proxy/build/outputs/apk/release/*.apk | grep -v -- -unsigned | head -n 1)
+          if [ -z "$PROXY_APK" ]; then
+            echo "::error::没有产出已签名的 wakeup-proxy release APK，检查签名配置"
             exit 1
           fi
 
@@ -127,12 +133,28 @@ jobs:
             echo "::error::发布包被调试签名，检查签名配置"
             exit 1
           fi
-          grep "certificate SHA-256 digest" "$RUNNER_TEMP/apksigner.txt" | head -n 1 || true
+          if ! "$APKSIGNER" verify --print-certs "$PROXY_APK" > "$RUNNER_TEMP/apksigner-proxy.txt"; then
+            echo "::error::wakeup-proxy APK 签名校验失败，可能没有签名或签名不完整"
+            exit 1
+          fi
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/apksigner-proxy.txt"; then
+            echo "::error::wakeup-proxy 发布包被调试签名，检查签名配置"
+            exit 1
+          fi
+          APP_CERT=$(grep "certificate SHA-256 digest" "$RUNNER_TEMP/apksigner.txt" | head -n 1 || true)
+          PROXY_CERT=$(grep "certificate SHA-256 digest" "$RUNNER_TEMP/apksigner-proxy.txt" | head -n 1 || true)
+          echo "app   $APP_CERT"
+          echo "proxy $PROXY_CERT"
+          if [ -z "$APP_CERT" ] || [ "$APP_CERT" != "$PROXY_CERT" ]; then
+            echo "::error::wakeup-proxy 与主应用签名证书不一致，无法通过 signature 级权限校验"
+            exit 1
+          fi
 
           mkdir -p dist
           cp "$APK" "dist/starSchedule-$TAG.apk"
+          cp "$PROXY_APK" "dist/wakeup-proxy-$TAG.apk"
           cp "$MAPPING" "dist/mapping-$TAG.txt"
-          (cd dist && sha256sum "starSchedule-$TAG.apk" "mapping-$TAG.txt" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd dist && sha256sum "starSchedule-$TAG.apk" "wakeup-proxy-$TAG.apk" "mapping-$TAG.txt" > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
@@ -170,6 +192,7 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/starSchedule-*.apk
+            dist/wakeup-proxy-*.apk
             dist/mapping-*.txt
             dist/SHA256SUMS.txt
             dist/update.json

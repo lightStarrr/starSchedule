@@ -1,6 +1,6 @@
 name: Snapshot
 
-# 每次向 master 提交都出一个签名包，挂到固定的 snapshot 标签上。
+# 每次向 master 提交都出主应用与 wakeup-proxy 签名包，挂到固定的 snapshot 标签上。
 # 发布页地址永远不变：/releases/tag/snapshot，测试同学收藏一次就够。
 on:
   push:
@@ -94,7 +94,7 @@ jobs:
           SHORT_SHA: ${{ steps.info.outputs.short_sha }}
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8"
         run: |
-          ./gradlew :app:assembleRelease \
+          ./gradlew :app:assembleRelease :wakeup-proxy:assembleRelease \
             -PversionNameSuffix="-snapshot.$SHORT_SHA" \
             --stacktrace
 
@@ -109,6 +109,12 @@ jobs:
           APK=$(ls app/build/outputs/apk/release/*.apk | grep -v -- -unsigned | head -n 1)
           if [ -z "$APK" ]; then
             echo "::error::没有产出已签名的 release APK，检查签名配置"
+            exit 1
+          fi
+
+          PROXY_APK=$(ls wakeup-proxy/build/outputs/apk/release/*.apk | grep -v -- -unsigned | head -n 1)
+          if [ -z "$PROXY_APK" ]; then
+            echo "::error::没有产出已签名的 wakeup-proxy release APK，检查签名配置"
             exit 1
           fi
 
@@ -132,9 +138,36 @@ jobs:
           VERSION=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
           VERSION_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
 
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          if ! "$APKSIGNER" verify --print-certs "$APK" > "$RUNNER_TEMP/apksigner.txt"; then
+            echo "::error::APK 签名校验失败，可能没有签名或签名不完整"
+            exit 1
+          fi
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/apksigner.txt"; then
+            echo "::error::快照包被调试签名，检查签名配置"
+            exit 1
+          fi
+          if ! "$APKSIGNER" verify --print-certs "$PROXY_APK" > "$RUNNER_TEMP/apksigner-proxy.txt"; then
+            echo "::error::wakeup-proxy APK 签名校验失败，可能没有签名或签名不完整"
+            exit 1
+          fi
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/apksigner-proxy.txt"; then
+            echo "::error::wakeup-proxy 快照包被调试签名，检查签名配置"
+            exit 1
+          fi
+          APP_CERT=$(grep "certificate SHA-256 digest" "$RUNNER_TEMP/apksigner.txt" | head -n 1 || true)
+          PROXY_CERT=$(grep "certificate SHA-256 digest" "$RUNNER_TEMP/apksigner-proxy.txt" | head -n 1 || true)
+          echo "app   $APP_CERT"
+          echo "proxy $PROXY_CERT"
+          if [ -z "$APP_CERT" ] || [ "$APP_CERT" != "$PROXY_CERT" ]; then
+            echo "::error::wakeup-proxy 与主应用签名证书不一致，无法通过 signature 级权限校验"
+            exit 1
+          fi
+
           cp "$APK" "dist/starSchedule-snapshot-$SHORT_SHA.apk"
+          cp "$PROXY_APK" "dist/wakeup-proxy-snapshot-$SHORT_SHA.apk"
           gzip -9 -c "$MAPPING" > "dist/mapping-$BUILD_ID.txt.gz"
-          (cd dist && sha256sum starSchedule-snapshot-*.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum starSchedule-snapshot-*.apk wakeup-proxy-snapshot-*.apk > SHA256SUMS.txt)
 
           echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -175,6 +208,8 @@ jobs:
             echo "### 安装"
             echo "使用与正式版相同的签名，已装过正式版可以直接覆盖安装；降低 versionCode 才会被系统拒绝，这里两者一致，不涉及降级。"
             echo
+            echo "ColorOS 用户如需接入系统课程表能力，可一并安装同签名的 \`wakeup-proxy-snapshot-$SHORT_SHA.apk\`。"
+            echo
             echo "### 崩溃还原"
             echo "快照包同样经过 R8 混淆。应用崩溃页里的「应用版本」就是上面的 \`$VERSION\`，对应下面这份 mapping："
             echo
@@ -191,6 +226,7 @@ jobs:
           name: snapshot-apk-${{ steps.info.outputs.short_sha }}
           path: |
             dist/starSchedule-snapshot-*.apk
+            dist/wakeup-proxy-snapshot-*.apk
             dist/SHA256SUMS.txt
             dist/update.json
           retention-days: 14
@@ -222,6 +258,7 @@ jobs:
           overwrite_files: true
           files: |
             dist/starSchedule-snapshot-*.apk
+            dist/wakeup-proxy-snapshot-*.apk
             dist/SHA256SUMS.txt
             dist/mapping-*.txt.gz
             dist/update.json

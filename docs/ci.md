@@ -4,8 +4,8 @@
 
 | 工作流 | 触发 | 产物 | 发布位置 |
 | --- | --- | --- | --- |
-| `snapshot.yml` | 每次推送到 `master`（`*.md`、`docs/`、`mappings/` 改动除外）、手动触发 | 签名 APK + 压缩后的 mapping | Release 标签 `snapshot`，pre-release，每次重建 |
-| `release.yml` | 推送 `v*` 标签 | 签名 APK + mapping.txt + SHA256SUMS | 对应标签的 Release，标记为 latest |
+| `snapshot.yml` | 每次推送到 `master`（`*.md`、`docs/`、`mappings/` 改动除外）、手动触发 | 主应用与 `wakeup-proxy` 签名 APK + 压缩后的 mapping + `SHA256SUMS.txt` | Release 标签 `snapshot`，pre-release，每次重建 |
+| `release.yml` | 推送 `v*` 标签 | 主应用与 `wakeup-proxy` 签名 APK + `mapping.txt` + `SHA256SUMS.txt` | 对应标签的 Release，标记为 latest |
 
 两条都构建 `release` 变体（开启 R8），不是 `debug`。理由是混淆和资源压缩引发的问题只在 release 变体上出现，快照如果是 debug 包，测出来的结果和用户装到的包不是同一份东西。代价是快照包也带混淆，得配着 mapping 一起发。
 
@@ -91,7 +91,7 @@ retrace mapping-81bca3b-202610241840.txt stacktrace.txt
 
 - `mapping.txt` 非空（R8 没开或没产出混淆映射时报错）
 - APK 的 `versionName` 与标签一致（`v1.3.0` 必须对应 `versionName 1.3.0`），防止忘改版本号就发版
-- 签名证书不是 `CN=Android Debug`
+- 主应用与 `wakeup-proxy` 的签名证书都不是 `CN=Android Debug`，且两者使用完全相同的证书（保证 ColorOS 下 `signature` 级课表导出权限校验通过）
 
 单元测试在构建前跑，`WakeUpShareSourceLiveTest` 这类需要真机或口令的用例在 CI 上会自动跳过。
 
