@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.star.schedule.core.common.Constants
 import com.star.schedule.feature.settings.domain.SettingsRepository
 import com.star.schedule.feature.settings.domain.TimetableSummary
+import com.star.schedule.integration.wakeup.WakeUpProxyState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,10 +21,13 @@ data class SettingsUiState(
     val reminderEnabled: Boolean = false,
     val hideFromRecents: Boolean = false,
     val wakeUpSimulationAvailable: Boolean = false,
-    val wakeUpProxyInstalled: Boolean = false,
+    val wakeUpProxyState: WakeUpProxyState = WakeUpProxyState.NotInstalled,
     val wakeUpSimulationEnabled: Boolean = false,
     val dataCollectionEnabled: Boolean = true,
-)
+) {
+    val wakeUpProxyInstalled: Boolean
+        get() = wakeUpProxyState == WakeUpProxyState.Installed
+}
 
 private data class SettingsPreferences(
     val hideFromRecents: Boolean,
@@ -46,14 +51,15 @@ class SettingsViewModel(
     }
 
     private val wakeUpSimulationAvailable = repository.isWakeUpSimulationAvailable()
-    private val wakeUpProxyInstalled = repository.isWakeUpProxyInstalled()
+    private val wakeUpProxyState = MutableStateFlow(repository.getWakeUpProxyState())
 
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.observeTimetables(),
         repository.observePreference(Constants.PREF_CURRENT_TIMETABLE),
         repository.observePreference(Constants.PREF_REMINDER_ENABLED_TIMETABLE),
         preferences,
-    ) { timetables, currentIdValue, reminderIdValue, prefs ->
+        wakeUpProxyState,
+    ) { timetables, currentIdValue, reminderIdValue, prefs, proxyState ->
         val currentId = currentIdValue?.toLongOrNull()
         SettingsUiState(
             isLoading = false,
@@ -62,7 +68,7 @@ class SettingsViewModel(
             reminderEnabled = currentId != null && currentId == reminderIdValue?.toLongOrNull(),
             hideFromRecents = prefs.hideFromRecents,
             wakeUpSimulationAvailable = wakeUpSimulationAvailable,
-            wakeUpProxyInstalled = wakeUpProxyInstalled,
+            wakeUpProxyState = proxyState,
             wakeUpSimulationEnabled = prefs.wakeUpSimulationEnabled,
             dataCollectionEnabled = prefs.dataCollectionEnabled,
         )
@@ -71,9 +77,13 @@ class SettingsViewModel(
         SharingStarted.WhileSubscribed(5_000),
         SettingsUiState(
             wakeUpSimulationAvailable = wakeUpSimulationAvailable,
-            wakeUpProxyInstalled = wakeUpProxyInstalled,
+            wakeUpProxyState = wakeUpProxyState.value,
         ),
     )
+
+    fun refreshWakeUpProxyState() {
+        wakeUpProxyState.value = repository.getWakeUpProxyState()
+    }
 
     fun setReminderEnabled(enabled: Boolean) {
         val timetableId = uiState.value.currentTimetableId ?: return
@@ -94,6 +104,7 @@ class SettingsViewModel(
     }
 
     fun setWakeUpSimulation(enabled: Boolean) {
+        if (enabled && wakeUpProxyState.value != WakeUpProxyState.Installed) return
         viewModelScope.launch {
             if (enabled) {
                 repository.disableReminders()

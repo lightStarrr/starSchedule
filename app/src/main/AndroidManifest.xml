@@ -97,6 +97,10 @@
             android:exported="false"
             android:theme="@style/Theme.StarSchedule" />
         <activity
+            android:name=".app.WakeUpSimulationActivity"
+            android:exported="false"
+            android:theme="@style/Theme.StarSchedule" />
+        <activity
             android:name=".app.TimetableSettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"

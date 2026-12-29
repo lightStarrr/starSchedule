@@ -76,14 +76,29 @@ class UpdateDependencies(
             ?.let { File(it, "updates") }
     }
 
+    private val packageVerifier: AndroidUpdatePackageVerifier by lazy {
+        AndroidUpdatePackageVerifier(appContext, ioDispatcher)
+    }
+
     val downloadRepository: UpdateDownloadRepository by lazy {
         DefaultUpdateDownloadRepository(
             downloader = AndroidUpdateDownloader(appContext, ioDispatcher),
-            verifier = AndroidUpdatePackageVerifier(appContext, ioDispatcher),
+            verifier = packageVerifier,
             recordStore = cacheStore,
             updatesDirectory = updatesDirectory,
             installed = installed,
             expectedPackageName = appContext.packageName,
+            scope = scope,
+            ioDispatcher = ioDispatcher,
+        )
+    }
+
+    val wakeUpProxyRepository: com.star.schedule.feature.settings.domain.WakeUpProxyInstallerRepository by lazy {
+        com.star.schedule.feature.settings.data.GitHubWakeUpProxyRepository(
+            httpClient = httpClient,
+            verifier = packageVerifier,
+            updatesDirectory = updatesDirectory,
+            installed = installed,
             scope = scope,
             ioDispatcher = ioDispatcher,
         )

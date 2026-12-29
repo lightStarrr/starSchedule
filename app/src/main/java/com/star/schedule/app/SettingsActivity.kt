@@ -17,6 +17,7 @@ import com.star.schedule.platform.systembar.installEdgeToEdge
 
 class SettingsActivity : ComponentActivity() {
     private val permissionGate = NotificationPermissionGate(this)
+    private lateinit var settingsViewModel: SettingsViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,7 +30,7 @@ class SettingsActivity : ComponentActivity() {
             database = DatabaseProvider.db,
             notificationManager = UnifiedNotificationManager(this),
         )
-        val settingsViewModel = ViewModelProvider(
+        settingsViewModel = ViewModelProvider(
             this,
             SettingsViewModelFactory(settingsRepository),
         )[SettingsViewModel::class.java]
@@ -42,6 +43,9 @@ class SettingsActivity : ComponentActivity() {
                 SettingsRoute(
                     viewModel = settingsViewModel,
                     onBack = ::finish,
+                    onOpenWakeUpSimulation = {
+                        startActivity(Intent(this, WakeUpSimulationActivity::class.java))
+                    },
                     onOpenReminderSettings = {
                         startActivity(Intent(this, ReminderActivity::class.java))
                     },
@@ -60,6 +64,13 @@ class SettingsActivity : ComponentActivity() {
                     onRequestNotificationPermission = permissionGate::request,
                 )
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::settingsViewModel.isInitialized) {
+            settingsViewModel.refreshWakeUpProxyState()
         }
     }
 }

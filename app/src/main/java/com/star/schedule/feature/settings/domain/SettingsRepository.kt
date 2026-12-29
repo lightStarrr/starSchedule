@@ -1,5 +1,6 @@
 package com.star.schedule.feature.settings.domain
 
+import com.star.schedule.integration.wakeup.WakeUpProxyState
 import kotlinx.coroutines.flow.Flow
 
 interface SettingsRepository {
@@ -26,6 +27,9 @@ interface SettingsRepository {
     fun isWakeUpSimulationAvailable(): Boolean
 
     fun isWakeUpProxyInstalled(): Boolean
+
+    fun getWakeUpProxyState(): WakeUpProxyState =
+        if (isWakeUpProxyInstalled()) WakeUpProxyState.Installed else WakeUpProxyState.NotInstalled
 
     suspend fun importLiveCapsuleIcon(uriString: String): Result<Unit>
 

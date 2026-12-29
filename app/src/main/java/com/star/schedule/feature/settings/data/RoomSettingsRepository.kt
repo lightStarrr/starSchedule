@@ -159,6 +159,9 @@ class RoomSettingsRepository(
     override fun isWakeUpProxyInstalled(): Boolean =
         WakeUpSupport.isProxyInstalled(appContext)
 
+    override fun getWakeUpProxyState(): com.star.schedule.integration.wakeup.WakeUpProxyState =
+        WakeUpSupport.inspectProxyState(appContext)
+
     override suspend fun importLiveCapsuleIcon(uriString: String): Result<Unit> {
         val path = iconStore.importFromUri(uriString).getOrElse { error ->
             return Result.failure(error)
