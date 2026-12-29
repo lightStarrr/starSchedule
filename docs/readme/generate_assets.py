@@ -117,12 +117,12 @@ SECTIONS = [
 
 FEATURES = [
     ("timetable", "课表一览", "Cookie9Sided", None, ["周视图课表，字号随列宽自适应", "多课表切换，行高随心调整"]),
-    ("import", "多种导入", "Clover4Leaf", None, ["WakeUp 分享口令一键导入", "也可从空白课表手动创建"]),
-    ("ai", "AI 导入", "SoftBurst", "开发中", ["截图、照片或文字识别课表", "内置浏览器打开教务页面"]),
+    ("import", "多种导入", "Clover4Leaf", None, ["WakeUp、SleepDown 口令导入", "也可从空白课表手动创建"]),
+    ("ai", "AI 导入", "SoftBurst", "部分可用", ["截图、文档或文字识别课表", "预览可对话修改，网页导入开发中"]),
     ("lesson", "节次时间", "Pill", None, ["自由增删每一节的上下课时间", "保存为模板，新课表一键套用"]),
     ("reminder", "课前提醒", "Sunny", None, ["上课前准时发送通知", "适配 Flyme 灵动通知"]),
     ("system", "系统集成", "Cookie4Sided", None, ["两日课程桌面小组件", "ColorOS 可接入系统课程表能力"]),
-    ("wallpaper", "壁纸取色", "Flower", None, ["自定义课表背景壁纸", "从壁纸提取主题色，界面随之变化"]),
+    ("wallpaper", "壁纸取色", "Flower", None, ["支持照片、表情与纯色课表壁纸", "从壁纸提取主题色，界面随之变化"]),
     ("update", "假期与更新", "Burst", None, ["法定节假日与调休自动同步", "应用内检查、下载并安装更新"]),
 ]
 

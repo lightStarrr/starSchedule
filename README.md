@@ -30,11 +30,11 @@
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/readme/feature-import-dark.svg">
-    <img width="49%" src="./docs/readme/feature-import-light.svg" alt="多种导入：WakeUp 分享口令一键导入；也可从空白课表手动创建">
+    <img width="49%" src="./docs/readme/feature-import-light.svg" alt="多种导入：WakeUp、SleepDown 口令导入；也可从空白课表手动创建">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/readme/feature-ai-dark.svg">
-    <img width="49%" src="./docs/readme/feature-ai-light.svg" alt="AI 导入（开发中）：截图、照片或文字识别课表；内置浏览器打开教务页面">
+    <img width="49%" src="./docs/readme/feature-ai-light.svg" alt="AI 导入（部分可用）：截图、文档或文字识别课表；预览可对话修改，网页导入开发中">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/readme/feature-lesson-dark.svg">
@@ -50,7 +50,7 @@
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/readme/feature-wallpaper-dark.svg">
-    <img width="49%" src="./docs/readme/feature-wallpaper-light.svg" alt="壁纸取色：自定义课表背景壁纸；从壁纸提取主题色，界面随之变化">
+    <img width="49%" src="./docs/readme/feature-wallpaper-light.svg" alt="壁纸取色：支持照片、表情与纯色课表壁纸；从壁纸提取主题色，界面随之变化">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/readme/feature-update-dark.svg">
@@ -89,6 +89,7 @@
 - **正式版**：推送 `v*` 标签后自动构建，附带签名 APK、校验和与更新日志。
 - **快照版**：跟随主分支最新提交自动构建，可以抢先体验新功能，但可能不稳定。
 - 安装后可在「设置 → 软件更新」中检查更新，打开「也检测快照更新」即可接收快照版。
+- 使用 AI 导入前，需先在「设置 → AI 设置」中选择服务商（当前支持截图、文档与文字识别，网页导入仍在开发中）。
 - ColorOS 用户如需接入系统课程表能力，需要额外安装 `wakeup-proxy` 代理应用。
 
 <br>
