@@ -1,27 +1,41 @@
 package com.star.schedule.feature.settings.presentation
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsListLayoutTest {
     @Test
-    fun `reminder row stays visible when reminders are off`() {
-        val rows = notificationRows(wakeUpAvailable = false)
+    fun `simulation section is hidden when unavailable`() {
+        val sections = settingsSections(wakeUpAvailable = false)
 
         assertEquals(
-            listOf(SettingsRow.Reminder),
-            rows,
+            listOf(
+                SettingsSection.Notifications,
+                SettingsSection.Behavior,
+                SettingsSection.Ai,
+                SettingsSection.Privacy,
+                SettingsSection.Data,
+                SettingsSection.About,
+            ),
+            sections,
         )
     }
 
     @Test
-    fun `visible rows receive contiguous segmented positions`() {
-        val rows = notificationRows(wakeUpAvailable = true).positions()
+    fun `simulation section appears as its own section after notifications`() {
+        val sections = settingsSections(wakeUpAvailable = true)
 
-        assertEquals(2, rows.size)
-        assertEquals(0, rows.first().index)
-        assertEquals(1, rows.last().index)
-        assertTrue(rows.all { it.count == rows.size })
+        assertEquals(
+            listOf(
+                SettingsSection.Notifications,
+                SettingsSection.Simulation,
+                SettingsSection.Behavior,
+                SettingsSection.Ai,
+                SettingsSection.Privacy,
+                SettingsSection.Data,
+                SettingsSection.About,
+            ),
+            sections,
+        )
     }
 }

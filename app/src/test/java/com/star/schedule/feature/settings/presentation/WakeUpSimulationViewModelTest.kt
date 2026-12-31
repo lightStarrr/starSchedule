@@ -45,26 +45,44 @@ class WakeUpSimulationViewModelTest {
     }
 
     @Test
-    fun enableSimulation_requiresInstalledProxyAndDisablesReminders() = runTest(dispatcher) {
+    fun enableSimulation_allowsNormalUpdateAndBlockedStatesAndKeepsRemindersEnabled() = runTest(dispatcher) {
         val viewModel = WakeUpSimulationViewModel(settings, proxyRepo)
         val collectJob = launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
 
-        // 未安装时禁止打开模拟开关。
-        viewModel.setWakeUpSimulationEnabled(true)
+        // 未安装时允许打开总开关以展开下方模拟程序列表进行下载，但不会误打开导出或子项开关。
+        viewModel.setSimulationMasterEnabled(true)
         advanceUntilIdle()
-        assertFalse(viewModel.uiState.value.wakeUpSimulationEnabled)
+        assertTrue(viewModel.uiState.value.simulationMasterEnabled)
+        assertFalse(viewModel.uiState.value.wakeUpItemEnabled)
+        assertEquals("false", settings.prefValue(Constants.PREF_WAKEUP_SIMULATION_ENABLED))
         assertEquals(0, settings.disableRemindersCount)
 
-        // 安装完成后刷新状态并开启开关，应同时关闭课前提醒。
-        settings.proxyState = WakeUpProxyState.Installed
+        // 未安装时仍禁止打开 WakeUp 子项开关。
+        viewModel.setWakeUpItemEnabled(true)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.wakeUpItemEnabled)
+        assertEquals("false", settings.prefValue(Constants.PREF_WAKEUP_SIMULATION_ENABLED))
+
+        // 无法关联启动时，右侧开关与总开关依然可以正常开关，且不关闭课前提醒。
+        settings.proxyState = WakeUpProxyState.AssociatedLaunchBlocked(proxyVersion = 2)
         viewModel.refreshProxyState()
-        viewModel.setWakeUpSimulationEnabled(true)
+        advanceUntilIdle()
+        viewModel.setWakeUpItemEnabled(true)
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.proxyInstalled)
-        assertTrue(viewModel.uiState.value.wakeUpSimulationEnabled)
-        assertEquals(1, settings.disableRemindersCount)
+        assertTrue(viewModel.uiState.value.simulationMasterEnabled)
+        assertTrue(viewModel.uiState.value.wakeUpItemEnabled)
+        assertEquals("true", settings.prefValue(Constants.PREF_WAKEUP_SIMULATION_ENABLED))
+        assertEquals(0, settings.disableRemindersCount)
+
+        // 关闭总开关暂停导出，但保留子项勾选状态。
+        viewModel.setSimulationMasterEnabled(false)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.simulationMasterEnabled)
+        assertTrue(viewModel.uiState.value.wakeUpItemEnabled)
+        assertEquals("false", settings.prefValue(Constants.PREF_WAKEUP_SIMULATION_ENABLED))
         collectJob.cancel()
     }
 
@@ -116,7 +134,7 @@ class WakeUpSimulationViewModelTest {
         )
 
         // 用户安装完成回到页面后，清理临时 APK。
-        settings.proxyState = WakeUpProxyState.Installed
+        settings.proxyState = WakeUpProxyState.Normal(proxyVersion = 2)
         viewModel.refreshProxyState()
         advanceUntilIdle()
         assertEquals(1, proxyRepo.clearCount)
@@ -135,27 +153,79 @@ class WakeUpSimulationViewModelTest {
         assertEquals(WakeUpProxyState.NotInstalled, settingsViewModel.uiState.value.wakeUpProxyState)
         assertFalse(settingsViewModel.uiState.value.wakeUpProxyInstalled)
 
-        settings.proxyState = WakeUpProxyState.Installed
+        settings.proxyState = WakeUpProxyState.Normal(proxyVersion = 2)
         settingsViewModel.refreshWakeUpProxyState()
         advanceUntilIdle()
 
-        assertEquals(WakeUpProxyState.Installed, settingsViewModel.uiState.value.wakeUpProxyState)
+        assertEquals(
+            WakeUpProxyState.Normal(proxyVersion = 2),
+            settingsViewModel.uiState.value.wakeUpProxyState,
+        )
         assertTrue(settingsViewModel.uiState.value.wakeUpProxyInstalled)
+        stateJob.cancel()
+    }
+
+    @Test
+    fun settingsViewModel_allowsEnablingReminderAndSimulationTogether() = runTest(dispatcher) {
+        settings.proxyState = WakeUpProxyState.Normal(proxyVersion = 2)
+        settings.setTimetables(listOf(TimetableSummary(id = 1L, name = "默认课表", reminderTime = 15)))
+        settings.setPreference(Constants.PREF_CURRENT_TIMETABLE, "1")
+        val settingsViewModel = SettingsViewModel(settings)
+        val stateJob = launch { settingsViewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        settingsViewModel.setWakeUpSimulation(true)
+        advanceUntilIdle()
+        assertTrue(settingsViewModel.uiState.value.wakeUpSimulationEnabled)
+        assertEquals("true", settings.prefValue(Constants.PREF_WAKEUP_SIMULATION_ENABLED))
+        assertEquals(0, settings.disableRemindersCount)
+
+        settingsViewModel.setReminderEnabled(true)
+        advanceUntilIdle()
+        assertTrue(settingsViewModel.uiState.value.reminderEnabled)
+        assertTrue(settingsViewModel.uiState.value.wakeUpSimulationEnabled)
+
+        settingsViewModel.setWakeUpSimulation(true)
+        advanceUntilIdle()
+        assertTrue(settingsViewModel.uiState.value.reminderEnabled)
+        assertTrue(settingsViewModel.uiState.value.wakeUpSimulationEnabled)
+        assertEquals(0, settings.disableRemindersCount)
+        stateJob.cancel()
+    }
+
+    @Test
+    fun reminderSettingsViewModel_keepsSimulationEnabledWhenEnablingReminders() = runTest(dispatcher) {
+        settings.setTimetables(listOf(TimetableSummary(id = 1L, name = "默认课表", reminderTime = 15)))
+        settings.setPreference(Constants.PREF_CURRENT_TIMETABLE, "1")
+        settings.setPreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED, "true")
+        val reminderViewModel = ReminderSettingsViewModel(settings, ioDispatcher = dispatcher)
+        val stateJob = launch { reminderViewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        reminderViewModel.setReminderEnabled(true)
+        advanceUntilIdle()
+
+        assertTrue(reminderViewModel.uiState.value.reminderEnabled)
+        assertEquals("true", settings.prefValue(Constants.PREF_WAKEUP_SIMULATION_ENABLED))
         stateJob.cancel()
     }
 
     private class FakeWakeUpSettingsRepository : SettingsRepository {
         private val prefs = mutableMapOf<String, MutableStateFlow<String?>>()
+        private val timetables = MutableStateFlow<List<TimetableSummary>>(emptyList())
         var proxyState: WakeUpProxyState = WakeUpProxyState.NotInstalled
         var disableRemindersCount: Int = 0
+
+        fun setTimetables(items: List<TimetableSummary>) {
+            timetables.value = items
+        }
 
         fun prefValue(key: String): String? = prefs[key]?.value
 
         private fun flowFor(key: String): MutableStateFlow<String?> =
             prefs.getOrPut(key) { MutableStateFlow(null) }
 
-        override fun observeTimetables(): Flow<List<TimetableSummary>> =
-            MutableStateFlow(emptyList())
+        override fun observeTimetables(): Flow<List<TimetableSummary>> = timetables
 
         override fun observeTimetablePreviews(): Flow<List<TimetablePreview>> = emptyFlow()
 
@@ -177,19 +247,22 @@ class WakeUpSimulationViewModelTest {
 
         override fun isWakeUpSimulationAvailable(): Boolean = true
 
-        override fun isWakeUpProxyInstalled(): Boolean = proxyState == WakeUpProxyState.Installed
-
-        override fun getWakeUpProxyState(): WakeUpProxyState = proxyState
+        override suspend fun inspectWakeUpProxyState(
+            verifyAssociatedLaunch: Boolean,
+        ): WakeUpProxyState = proxyState
 
         override suspend fun importLiveCapsuleIcon(uriString: String): Result<Unit> =
             Result.success(Unit)
 
         override suspend fun clearLiveCapsuleIcon() = Unit
 
-        override suspend fun enableRemindersForTimetable(timetableId: Long) = Unit
+        override suspend fun enableRemindersForTimetable(timetableId: Long) {
+            flowFor(Constants.PREF_REMINDER_ENABLED_TIMETABLE).value = timetableId.toString()
+        }
 
         override suspend fun disableReminders() {
             disableRemindersCount += 1
+            flowFor(Constants.PREF_REMINDER_ENABLED_TIMETABLE).value = ""
         }
 
         override suspend fun sendTestNotification() = Unit

@@ -15,11 +15,14 @@ import com.star.schedule.feature.settings.domain.TimetablePreviewBlock
 import com.star.schedule.feature.settings.domain.TimetableSummary
 import com.star.schedule.platform.notification.UnifiedNotificationManager
 import com.star.schedule.platform.notification.ReminderRefresher
+import com.star.schedule.integration.wakeup.WakeUpProxyState
 import com.star.schedule.integration.wakeup.WakeUpSupport
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 class RoomSettingsRepository(
     context: Context,
@@ -156,11 +159,14 @@ class RoomSettingsRepository(
 
     override fun isWakeUpSimulationAvailable(): Boolean = WakeUpSupport.isColorOs()
 
-    override fun isWakeUpProxyInstalled(): Boolean =
-        WakeUpSupport.isProxyInstalled(appContext)
-
-    override fun getWakeUpProxyState(): com.star.schedule.integration.wakeup.WakeUpProxyState =
-        WakeUpSupport.inspectProxyState(appContext)
+    override suspend fun inspectWakeUpProxyState(
+        verifyAssociatedLaunch: Boolean,
+    ): WakeUpProxyState = withContext(Dispatchers.IO) {
+        WakeUpSupport.inspectProxyState(
+            context = appContext,
+            verifyAssociatedLaunch = verifyAssociatedLaunch,
+        )
+    }
 
     override suspend fun importLiveCapsuleIcon(uriString: String): Result<Unit> {
         val path = iconStore.importFromUri(uriString).getOrElse { error ->

@@ -671,8 +671,6 @@ private class FakeSettingsRepository : SettingsRepository {
 
     override fun isWakeUpSimulationAvailable(): Boolean = false
 
-    override fun isWakeUpProxyInstalled(): Boolean = false
-
     override suspend fun importLiveCapsuleIcon(uriString: String): Result<Unit> = Result.success(Unit)
 
     override suspend fun clearLiveCapsuleIcon() = Unit

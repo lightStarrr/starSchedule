@@ -7,6 +7,7 @@ import com.star.schedule.core.common.Constants
 import com.star.schedule.feature.settings.domain.SettingsRepository
 import com.star.schedule.feature.settings.domain.TimetableSummary
 import com.star.schedule.integration.wakeup.WakeUpProxyState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,32 +27,55 @@ data class SettingsUiState(
     val dataCollectionEnabled: Boolean = true,
 ) {
     val wakeUpProxyInstalled: Boolean
-        get() = wakeUpProxyState == WakeUpProxyState.Installed
+        get() = wakeUpProxyState.canToggleSimulation
 }
 
 private data class SettingsPreferences(
     val hideFromRecents: Boolean,
-    val wakeUpSimulationEnabled: Boolean,
+    val simulationMasterEnabled: Boolean,
+    val wakeUpItemEnabled: Boolean,
     val dataCollectionEnabled: Boolean,
 )
 
 class SettingsViewModel(
     private val repository: SettingsRepository,
 ) : ViewModel() {
+    private val simulationPrefs = combine(
+        repository.observePreference(Constants.PREF_TIMETABLE_SIMULATION_ENABLED),
+        repository.observePreference(Constants.PREF_WAKEUP_SIMULATION_ITEM_ENABLED),
+        repository.observePreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED),
+    ) { masterValue, itemValue, legacyValue ->
+        val legacyEnabled = legacyValue == "true"
+        val masterEnabled = masterValue?.let { it == "true" } ?: legacyEnabled
+        val itemEnabled = itemValue?.let { it == "true" } ?: legacyEnabled
+        masterEnabled to itemEnabled
+    }
+
     private val preferences = combine(
         repository.observePreference(Constants.PREF_HIDE_FROM_RECENTS),
-        repository.observePreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED),
+        simulationPrefs,
         repository.observePreference(Constants.PREF_PRIVACY_DATA_ENABLED),
-    ) { hideFromRecents, wakeUpSimulation, dataCollection ->
+    ) { hideFromRecents, (masterEnabled, itemEnabled), dataCollection ->
         SettingsPreferences(
             hideFromRecents = hideFromRecents == "true",
-            wakeUpSimulationEnabled = wakeUpSimulation == "true",
+            simulationMasterEnabled = masterEnabled,
+            wakeUpItemEnabled = itemEnabled,
             dataCollectionEnabled = Constants.isDataCollectionEnabled(dataCollection),
         )
     }
 
     private val wakeUpSimulationAvailable = repository.isWakeUpSimulationAvailable()
-    private val wakeUpProxyState = MutableStateFlow(repository.getWakeUpProxyState())
+    private val wakeUpProxyState = MutableStateFlow<WakeUpProxyState>(
+        if (wakeUpSimulationAvailable) WakeUpProxyState.Checking else WakeUpProxyState.NotInstalled,
+    )
+    private var proxyProbeJob: Job? = null
+    private var latestWakeUpItemEnabled: Boolean = false
+
+    init {
+        if (wakeUpSimulationAvailable) {
+            refreshWakeUpProxyState()
+        }
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.observeTimetables(),
@@ -60,6 +84,7 @@ class SettingsViewModel(
         preferences,
         wakeUpProxyState,
     ) { timetables, currentIdValue, reminderIdValue, prefs, proxyState ->
+        latestWakeUpItemEnabled = prefs.wakeUpItemEnabled
         val currentId = currentIdValue?.toLongOrNull()
         SettingsUiState(
             isLoading = false,
@@ -69,7 +94,7 @@ class SettingsViewModel(
             hideFromRecents = prefs.hideFromRecents,
             wakeUpSimulationAvailable = wakeUpSimulationAvailable,
             wakeUpProxyState = proxyState,
-            wakeUpSimulationEnabled = prefs.wakeUpSimulationEnabled,
+            wakeUpSimulationEnabled = prefs.simulationMasterEnabled,
             dataCollectionEnabled = prefs.dataCollectionEnabled,
         )
     }.stateIn(
@@ -82,14 +107,19 @@ class SettingsViewModel(
     )
 
     fun refreshWakeUpProxyState() {
-        wakeUpProxyState.value = repository.getWakeUpProxyState()
+        if (!wakeUpSimulationAvailable) return
+        proxyProbeJob?.cancel()
+        proxyProbeJob = viewModelScope.launch {
+            wakeUpProxyState.value = repository.inspectWakeUpProxyState(
+                verifyAssociatedLaunch = false,
+            )
+        }
     }
 
     fun setReminderEnabled(enabled: Boolean) {
         val timetableId = uiState.value.currentTimetableId ?: return
         viewModelScope.launch {
             if (enabled) {
-                repository.setPreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED, "false")
                 repository.enableRemindersForTimetable(timetableId)
             } else {
                 repository.disableReminders()
@@ -104,14 +134,26 @@ class SettingsViewModel(
     }
 
     fun setWakeUpSimulation(enabled: Boolean) {
-        if (enabled && wakeUpProxyState.value != WakeUpProxyState.Installed) return
+        val proxyCanToggle = wakeUpProxyState.value.canToggleSimulation
         viewModelScope.launch {
-            if (enabled) {
-                repository.disableReminders()
+            repository.setPreference(
+                Constants.PREF_TIMETABLE_SIMULATION_ENABLED,
+                enabled.toString(),
+            )
+            val nextItemEnabled = if (enabled && proxyCanToggle) {
+                true
+            } else {
+                latestWakeUpItemEnabled
+            }
+            if (enabled && proxyCanToggle && !latestWakeUpItemEnabled) {
+                repository.setPreference(
+                    Constants.PREF_WAKEUP_SIMULATION_ITEM_ENABLED,
+                    "true",
+                )
             }
             repository.setPreference(
                 Constants.PREF_WAKEUP_SIMULATION_ENABLED,
-                enabled.toString(),
+                (enabled && proxyCanToggle && nextItemEnabled).toString(),
             )
         }
     }

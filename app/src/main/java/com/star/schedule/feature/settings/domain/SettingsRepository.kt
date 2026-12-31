@@ -26,10 +26,9 @@ interface SettingsRepository {
 
     fun isWakeUpSimulationAvailable(): Boolean
 
-    fun isWakeUpProxyInstalled(): Boolean
-
-    fun getWakeUpProxyState(): WakeUpProxyState =
-        if (isWakeUpProxyInstalled()) WakeUpProxyState.Installed else WakeUpProxyState.NotInstalled
+    suspend fun inspectWakeUpProxyState(
+        verifyAssociatedLaunch: Boolean = false,
+    ): WakeUpProxyState = WakeUpProxyState.NotInstalled
 
     suspend fun importLiveCapsuleIcon(uriString: String): Result<Unit>
 

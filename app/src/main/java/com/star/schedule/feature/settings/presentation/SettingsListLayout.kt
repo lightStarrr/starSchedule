@@ -1,20 +1,26 @@
 package com.star.schedule.feature.settings.presentation
 
-internal enum class SettingsRow {
-    WakeUp,
-    Reminder,
+internal enum class SettingsSection {
+    Notifications,
+    Simulation,
+    Behavior,
+    Ai,
+    Privacy,
+    Data,
+    About,
 }
-
-internal data class SettingsRowPosition(val row: SettingsRow, val index: Int, val count: Int)
 
 /**
- * 通知分组里常驻的行。课前提醒的具体选项与通知测试已经搬到独立的 ReminderActivity，
- * 这里只保留一行入口，因此不再有随开关展开/收起而变化的行。
+ * 设置页顶层分组顺序。
+ *
+ * 「模拟其他课表」与「课前提醒」独立，不再放进通知组内，而是单独成栏，仅在支持的设备上展示。
  */
-internal fun notificationRows(wakeUpAvailable: Boolean): List<SettingsRow> = buildList {
-    if (wakeUpAvailable) add(SettingsRow.WakeUp)
-    add(SettingsRow.Reminder)
+internal fun settingsSections(wakeUpAvailable: Boolean): List<SettingsSection> = buildList {
+    add(SettingsSection.Notifications)
+    if (wakeUpAvailable) add(SettingsSection.Simulation)
+    add(SettingsSection.Behavior)
+    add(SettingsSection.Ai)
+    add(SettingsSection.Privacy)
+    add(SettingsSection.Data)
+    add(SettingsSection.About)
 }
-
-internal fun List<SettingsRow>.positions(): List<SettingsRowPosition> =
-    mapIndexed { index, row -> SettingsRowPosition(row, index, size) }

@@ -93,7 +93,6 @@ class ReminderSettingsViewModel(
         viewModelScope.launch {
             withContext(ioDispatcher) {
                 if (enabled) {
-                    repository.setPreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED, "false")
                     repository.enableRemindersForTimetable(timetableId)
                 } else {
                     repository.disableReminders()

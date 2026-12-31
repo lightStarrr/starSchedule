@@ -8,6 +8,7 @@ import com.star.schedule.feature.settings.domain.SettingsRepository
 import com.star.schedule.feature.settings.domain.WakeUpProxyDownloadState
 import com.star.schedule.feature.settings.domain.WakeUpProxyInstallerRepository
 import com.star.schedule.integration.wakeup.WakeUpProxyState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,15 +33,21 @@ data class WakeUpSimulationNotice(
 
 data class WakeUpSimulationUiState(
     val isLoading: Boolean = true,
-    val wakeUpSimulationEnabled: Boolean = false,
-    val proxyState: WakeUpProxyState = WakeUpProxyState.NotInstalled,
+    val simulationMasterEnabled: Boolean = false,
+    val wakeUpItemEnabled: Boolean = false,
+    val proxyState: WakeUpProxyState = WakeUpProxyState.Checking,
     val startupHintDismissed: Boolean = false,
     val downloadState: WakeUpProxyDownloadState = WakeUpProxyDownloadState.Idle,
     val showInstallPermissionPrompt: Boolean = false,
     val notice: WakeUpSimulationNotice? = null,
 ) {
+    /** 向后兼容别名：顶部总开关是否允许操作（正常 / 有更新 / 无法关联启动均可正常开关）。 */
     val proxyInstalled: Boolean
-        get() = proxyState == WakeUpProxyState.Installed
+        get() = proxyState.canToggleSimulation
+
+    /** 有效模拟状态：总开关与 WakeUp 项均开启且辅助程序可用。 */
+    val wakeUpSimulationEnabled: Boolean
+        get() = simulationMasterEnabled && wakeUpItemEnabled
 }
 
 sealed interface WakeUpSimulationEffect {
@@ -55,12 +62,18 @@ private data class WakeUpPromptState(
     val notice: WakeUpSimulationNotice? = null,
 )
 
+private data class SimulationSwitchPrefs(
+    val masterEnabled: Boolean,
+    val wakeUpItemEnabled: Boolean,
+    val startupHintDismissed: Boolean,
+)
+
 class WakeUpSimulationViewModel(
     private val settingsRepository: SettingsRepository,
     private val proxyRepository: WakeUpProxyInstallerRepository,
 ) : ViewModel() {
 
-    private val proxyState = MutableStateFlow(settingsRepository.getWakeUpProxyState())
+    private val proxyState = MutableStateFlow<WakeUpProxyState>(WakeUpProxyState.Checking)
     private val promptState = MutableStateFlow(WakeUpPromptState())
     private val _effects = MutableSharedFlow<WakeUpSimulationEffect>(extraBufferCapacity = 4)
     val effects: SharedFlow<WakeUpSimulationEffect> = _effects.asSharedFlow()
@@ -68,19 +81,34 @@ class WakeUpSimulationViewModel(
     private var canRequestPackageInstalls = false
     private var autoInstallPending = false
     private var noticeToken = 0L
+    private var proxyProbeJob: Job? = null
 
-    val uiState: StateFlow<WakeUpSimulationUiState> = combine(
+    private val switchPrefs = combine(
+        settingsRepository.observePreference(Constants.PREF_TIMETABLE_SIMULATION_ENABLED),
+        settingsRepository.observePreference(Constants.PREF_WAKEUP_SIMULATION_ITEM_ENABLED),
         settingsRepository.observePreference(Constants.PREF_WAKEUP_SIMULATION_ENABLED),
         settingsRepository.observePreference(Constants.PREF_WAKEUP_STARTUP_HINT_DISMISSED),
+    ) { masterValue, itemValue, legacyValue, hintDismissedValue ->
+        val legacyEnabled = legacyValue == "true"
+        SimulationSwitchPrefs(
+            masterEnabled = masterValue?.let { it == "true" } ?: legacyEnabled,
+            wakeUpItemEnabled = itemValue?.let { it == "true" } ?: legacyEnabled,
+            startupHintDismissed = hintDismissedValue == "true",
+        )
+    }
+
+    val uiState: StateFlow<WakeUpSimulationUiState> = combine(
+        switchPrefs,
         proxyState,
         proxyRepository.downloadState,
         promptState,
-    ) { enabledValue, hintDismissedValue, currentProxyState, downloadState, prompts ->
+    ) { prefs, currentProxyState, downloadState, prompts ->
         WakeUpSimulationUiState(
             isLoading = false,
-            wakeUpSimulationEnabled = enabledValue == "true",
+            simulationMasterEnabled = prefs.masterEnabled,
+            wakeUpItemEnabled = prefs.wakeUpItemEnabled,
             proxyState = currentProxyState,
-            startupHintDismissed = hintDismissedValue == "true",
+            startupHintDismissed = prefs.startupHintDismissed,
             downloadState = downloadState,
             showInstallPermissionPrompt = prompts.showInstallPermissionPrompt,
             notice = prompts.notice,
@@ -95,6 +123,7 @@ class WakeUpSimulationViewModel(
     )
 
     init {
+        refreshProxyState()
         viewModelScope.launch {
             proxyRepository.downloadState.collect { state ->
                 when (state) {
@@ -119,14 +148,22 @@ class WakeUpSimulationViewModel(
         }
     }
 
-    fun refreshProxyState() {
-        val updated = settingsRepository.getWakeUpProxyState()
-        proxyState.value = updated
-        if (updated == WakeUpProxyState.Installed) {
-            autoInstallPending = false
-            promptState.value = promptState.value.copy(showInstallPermissionPrompt = false)
-            if (proxyRepository.downloadState.value is WakeUpProxyDownloadState.ReadyToInstall) {
-                proxyRepository.clearDownloadedApk()
+    fun refreshProxyState(showCheckingIndicator: Boolean = false) {
+        proxyProbeJob?.cancel()
+        if (showCheckingIndicator) {
+            proxyState.value = WakeUpProxyState.Checking
+        }
+        proxyProbeJob = viewModelScope.launch {
+            val updated = settingsRepository.inspectWakeUpProxyState(
+                verifyAssociatedLaunch = true,
+            )
+            proxyState.value = updated
+            if (updated is WakeUpProxyState.Normal) {
+                autoInstallPending = false
+                promptState.value = promptState.value.copy(showInstallPermissionPrompt = false)
+                if (proxyRepository.downloadState.value is WakeUpProxyDownloadState.ReadyToInstall) {
+                    proxyRepository.clearDownloadedApk()
+                }
             }
         }
     }
@@ -141,18 +178,58 @@ class WakeUpSimulationViewModel(
         _effects.tryEmit(WakeUpSimulationEffect.StartInstall(ready.localPath))
     }
 
-    fun setWakeUpSimulationEnabled(enabled: Boolean) {
-        if (enabled && proxyState.value != WakeUpProxyState.Installed) return
+    /** 切换顶部「启用模拟其他课表」总开关（始终允许开关以展开下方可用模拟程序列表）。 */
+    fun setSimulationMasterEnabled(enabled: Boolean) {
+        val currentItemEnabled = uiState.value.wakeUpItemEnabled
+        val proxyCanToggle = proxyState.value.canToggleSimulation
         viewModelScope.launch {
-            if (enabled) {
-                settingsRepository.disableReminders()
+            settingsRepository.setPreference(
+                Constants.PREF_TIMETABLE_SIMULATION_ENABLED,
+                enabled.toString(),
+            )
+            val effectiveItem = if (enabled && proxyCanToggle && !currentItemEnabled) {
+                settingsRepository.setPreference(
+                    Constants.PREF_WAKEUP_SIMULATION_ITEM_ENABLED,
+                    "true",
+                )
+                true
+            } else {
+                currentItemEnabled
             }
             settingsRepository.setPreference(
                 Constants.PREF_WAKEUP_SIMULATION_ENABLED,
-                enabled.toString(),
+                (enabled && proxyCanToggle && effectiveItem).toString(),
             )
         }
     }
+
+    /** 切换列表中「WakeUp课程表」的开关（正常、有更新、无法关联启动均可正常切换）。 */
+    fun setWakeUpItemEnabled(enabled: Boolean) {
+        if (enabled && !proxyState.value.canToggleSimulation) return
+        val currentMaster = uiState.value.simulationMasterEnabled
+        viewModelScope.launch {
+            settingsRepository.setPreference(
+                Constants.PREF_WAKEUP_SIMULATION_ITEM_ENABLED,
+                enabled.toString(),
+            )
+            val effectiveMaster = if (enabled && !currentMaster) {
+                settingsRepository.setPreference(
+                    Constants.PREF_TIMETABLE_SIMULATION_ENABLED,
+                    "true",
+                )
+                true
+            } else {
+                currentMaster
+            }
+            settingsRepository.setPreference(
+                Constants.PREF_WAKEUP_SIMULATION_ENABLED,
+                (effectiveMaster && enabled).toString(),
+            )
+        }
+    }
+
+    /** 兼容旧调用入口：等价于切换总开关。 */
+    fun setWakeUpSimulationEnabled(enabled: Boolean) = setSimulationMasterEnabled(enabled)
 
     fun dismissStartupHint() {
         viewModelScope.launch {
@@ -161,7 +238,7 @@ class WakeUpSimulationViewModel(
     }
 
     fun downloadAndInstall() {
-        if (proxyState.value == WakeUpProxyState.SignatureMismatch) return
+        if (proxyState.value.isConflict) return
         val current = proxyRepository.downloadState.value
         if (current is WakeUpProxyDownloadState.ReadyToInstall) {
             requestInstall(current.localPath)
@@ -172,7 +249,7 @@ class WakeUpSimulationViewModel(
     }
 
     fun redownload() {
-        if (proxyState.value == WakeUpProxyState.SignatureMismatch) return
+        if (proxyState.value.isConflict) return
         proxyRepository.clearDownloadedApk()
         autoInstallPending = true
         proxyRepository.startDownload()

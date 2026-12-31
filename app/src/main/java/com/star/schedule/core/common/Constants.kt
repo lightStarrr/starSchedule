@@ -4,6 +4,8 @@ object Constants {
     const val PREF_CURRENT_TIMETABLE = "current_timetable"
     const val PREF_REMINDER_ENABLED_TIMETABLE = "reminder_enabled_timetable"
     const val PREF_WAKEUP_SIMULATION_ENABLED = "wakeup_simulation_enabled"
+    const val PREF_TIMETABLE_SIMULATION_ENABLED = "timetable_simulation_enabled"
+    const val PREF_WAKEUP_SIMULATION_ITEM_ENABLED = "wakeup_simulation_item_enabled"
     const val PREF_WAKEUP_STARTUP_HINT_DISMISSED = "wakeup_startup_hint_dismissed"
     const val PREF_NOTIFY_ONLY_FOR_FIRST_CONTINUOUS_CLASS = "notify_only_for_first_continuous_class"
     const val PREF_LIVE_CAPSULE_BG_COLOR = "live_capsule_bg_color"

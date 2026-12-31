@@ -355,7 +355,6 @@ private class FakeSweepSettingsRepository(
     override suspend fun deleteTimetable(timetableId: Long) = Unit
     override fun isLiveCapsuleCustomizationAvailable(): Boolean = false
     override fun isWakeUpSimulationAvailable(): Boolean = false
-    override fun isWakeUpProxyInstalled(): Boolean = false
     override suspend fun importLiveCapsuleIcon(uriString: String): Result<Unit> = Result.success(Unit)
     override suspend fun clearLiveCapsuleIcon() = Unit
     override suspend fun enableRemindersForTimetable(timetableId: Long) = Unit

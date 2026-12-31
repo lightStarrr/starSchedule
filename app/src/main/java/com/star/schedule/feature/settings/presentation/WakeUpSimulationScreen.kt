@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,11 +34,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.TipsAndUpdates
@@ -52,15 +52,20 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -75,7 +80,7 @@ import com.star.schedule.R
 import com.star.schedule.core.designsystem.color.successColors
 import com.star.schedule.core.designsystem.component.AppButton
 import com.star.schedule.core.designsystem.component.AppFilledTonalButton
-import com.star.schedule.core.designsystem.component.AppTag
+import com.star.schedule.core.designsystem.component.AppSwitchDefaults
 import com.star.schedule.core.designsystem.component.AppTextButton
 import com.star.schedule.core.designsystem.component.CountdownSnackbar
 import com.star.schedule.core.designsystem.component.MESSAGE_SNACKBAR_TIMEOUT_MILLIS
@@ -92,6 +97,9 @@ import com.star.schedule.core.designsystem.rememberAnimationsEnabled
 import com.star.schedule.feature.settings.domain.WakeUpProxyDownloadFailure
 import com.star.schedule.feature.settings.domain.WakeUpProxyDownloadState
 import com.star.schedule.integration.wakeup.WakeUpProxyState
+
+private val WarningDotLight = Color(0xFFE09F00)
+private val WarningDotDark = Color(0xFFFFCA45)
 
 @Composable
 fun WakeUpSimulationRoute(
@@ -119,7 +127,9 @@ fun WakeUpSimulationRoute(
     WakeUpSimulationScreen(
         state = state,
         onBack = onBack,
-        onWakeUpSimulationEnabledChange = viewModel::setWakeUpSimulationEnabled,
+        onSimulationMasterEnabledChange = viewModel::setSimulationMasterEnabled,
+        onWakeUpItemEnabledChange = viewModel::setWakeUpItemEnabled,
+        onRefreshProxyState = { viewModel.refreshProxyState(showCheckingIndicator = true) },
         onDismissStartupHint = viewModel::dismissStartupHint,
         onDownloadAndInstall = viewModel::downloadAndInstall,
         onRedownload = viewModel::redownload,
@@ -137,7 +147,9 @@ fun WakeUpSimulationRoute(
 internal fun WakeUpSimulationScreen(
     state: WakeUpSimulationUiState,
     onBack: () -> Unit,
-    onWakeUpSimulationEnabledChange: (Boolean) -> Unit,
+    onSimulationMasterEnabledChange: (Boolean) -> Unit,
+    onWakeUpItemEnabledChange: (Boolean) -> Unit,
+    onRefreshProxyState: () -> Unit,
     onDismissStartupHint: () -> Unit,
     onDownloadAndInstall: () -> Unit,
     onRedownload: () -> Unit,
@@ -151,6 +163,8 @@ internal fun WakeUpSimulationScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val navigationBarInset = navigationBarBottomInset()
     val animationsEnabled = rememberAnimationsEnabled()
+    // 进页面时已开启则直接落位，只有用户主动切换总开关时才播放展开动画（与课前提醒页一致）。
+    var userToggledMaster by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val notice = state.notice
     val noticeText = notice?.let { stringResource(it.message.messageRes()) }
@@ -232,40 +246,7 @@ internal fun WakeUpSimulationScreen(
                         bottom = innerPadding.calculateBottomPadding() + 24.dp + navigationBarInset,
                     ),
                 ) {
-                    item(key = "wakeup_main_switch") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        ) {
-                            MainSwitchBar(
-                                title = stringResource(R.string.wakeup_simulation_switch_label),
-                                checked = state.wakeUpSimulationEnabled && state.proxyInstalled,
-                                enabled = state.proxyInstalled,
-                                onCheckedChange = onWakeUpSimulationEnabledChange,
-                            )
-                            Text(
-                                text = stringResource(
-                                    when (state.proxyState) {
-                                        WakeUpProxyState.Installed ->
-                                            R.string.wakeup_simulation_detail_support_ready
-                                        WakeUpProxyState.NotInstalled ->
-                                            R.string.wakeup_simulation_detail_support_missing
-                                        WakeUpProxyState.SignatureMismatch ->
-                                            R.string.wakeup_simulation_detail_support_conflict
-                                    },
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(
-                                    start = 20.dp,
-                                    top = 10.dp,
-                                    end = 20.dp,
-                                ),
-                            )
-                        }
-                    }
-
+                    // 后台启动权限提示卡位于主开关上方，关闭后平滑收起。
                     item(key = "wakeup_startup_hint") {
                         AnimatedVisibility(
                             visible = !state.startupHintDismissed,
@@ -284,28 +265,100 @@ internal fun WakeUpSimulationScreen(
                                 onDismiss = onDismissStartupHint,
                                 modifier = Modifier.padding(
                                     start = 16.dp,
-                                    top = 12.dp,
                                     end = 16.dp,
+                                    bottom = 8.dp,
                                 ),
                             )
                         }
                     }
 
-                    item(key = "wakeup_helper_section_title") {
-                        SettingsSectionTitle(R.string.wakeup_section_helper)
+                    item(key = "wakeup_main_switch") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            MainSwitchBar(
+                                title = stringResource(R.string.wakeup_simulation_switch_label),
+                                checked = state.simulationMasterEnabled,
+                                enabled = true,
+                                onCheckedChange = { enabled ->
+                                    userToggledMaster = true
+                                    onSimulationMasterEnabledChange(enabled)
+                                },
+                            )
+                            Text(
+                                text = stringResource(R.string.wakeup_simulation_detail_support_ready),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    start = 20.dp,
+                                    top = 10.dp,
+                                    end = 20.dp,
+                                ),
+                            )
+                        }
                     }
 
-                    item(key = "wakeup_helper_card") {
-                        WakeUpProxyHelperCard(
-                            proxyState = state.proxyState,
-                            downloadState = state.downloadState,
-                            onDownloadAndInstall = onDownloadAndInstall,
-                            onRedownload = onRedownload,
-                            onCancelDownload = onCancelDownload,
-                            onOpenReleasePage = onOpenReleasePage,
-                            onUninstallConflictingApp = onUninstallConflictingApp,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
+                    // 标题、列表与下载状态条放进同一个 AnimatedVisibility(expandFrom = Top)：
+                    // 内部坐标固定在 y = 0，仅底部裁剪线自顶向下平滑揭开，
+                    // 与课前提醒页保持完全一致的展开/收起动画，避免多 item 逐像素推挤频闪。
+                    item(key = "simulation_details") {
+                        AnimatedVisibility(
+                            visible = state.simulationMasterEnabled,
+                            enter = simulationDetailEnter(
+                                userToggledMaster = userToggledMaster,
+                                animationsEnabled = animationsEnabled,
+                            ),
+                            exit = simulationDetailExit(animationsEnabled = animationsEnabled),
+                        ) {
+                            Column {
+                                SettingsSectionTitle(R.string.wakeup_section_helper)
+                                SettingsGroup {
+                                    WakeUpSimulatorListItem(
+                                        proxyState = state.proxyState,
+                                        wakeUpItemEnabled = state.wakeUpItemEnabled,
+                                        downloadState = state.downloadState,
+                                        onItemClick = {
+                                            when (state.proxyState) {
+                                                WakeUpProxyState.NotInstalled -> onDownloadAndInstall()
+                                                WakeUpProxyState.Conflict,
+                                                is WakeUpProxyState.PermissionMismatch,
+                                                -> onUninstallConflictingApp()
+                                                WakeUpProxyState.Checking -> Unit
+                                                is WakeUpProxyState.Normal,
+                                                is WakeUpProxyState.UpdateAvailable,
+                                                is WakeUpProxyState.AssociatedLaunchBlocked,
+                                                -> onRefreshProxyState()
+                                            }
+                                        },
+                                        onToggleWakeUp = onWakeUpItemEnabledChange,
+                                        onDownloadAndInstall = onDownloadAndInstall,
+                                        onUpdateHelper = onRedownload,
+                                        onCancelDownload = onCancelDownload,
+                                        onUninstallConflictingApp = onUninstallConflictingApp,
+                                        shapeIndex = 0,
+                                        shapeCount = 1,
+                                    )
+                                }
+                                if (!state.proxyState.isConflict &&
+                                    state.downloadState !is WakeUpProxyDownloadState.Idle
+                                ) {
+                                    WakeUpProxyDownloadStatusCard(
+                                        downloadState = state.downloadState,
+                                        onInstallNow = onDownloadAndInstall,
+                                        onRedownload = onRedownload,
+                                        onCancelDownload = onCancelDownload,
+                                        onOpenReleasePage = onOpenReleasePage,
+                                        modifier = Modifier.padding(
+                                            start = 16.dp,
+                                            top = 12.dp,
+                                            end = 16.dp,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -369,195 +422,332 @@ private fun WakeUpStartupPermissionHintCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WakeUpSimulatorListItem(
+    proxyState: WakeUpProxyState,
+    wakeUpItemEnabled: Boolean,
+    downloadState: WakeUpProxyDownloadState,
+    onItemClick: () -> Unit,
+    onToggleWakeUp: (Boolean) -> Unit,
+    onDownloadAndInstall: () -> Unit,
+    onUpdateHelper: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onUninstallConflictingApp: () -> Unit,
+    shapeIndex: Int,
+    shapeCount: Int,
+) {
+    val downloadInProgress = downloadState is WakeUpProxyDownloadState.FetchingRelease ||
+        downloadState is WakeUpProxyDownloadState.Downloading ||
+        downloadState is WakeUpProxyDownloadState.Verifying
+    val subtitle = stringResource(
+        when (proxyState) {
+            WakeUpProxyState.Checking -> R.string.wakeup_simulator_status_checking
+            WakeUpProxyState.NotInstalled -> R.string.wakeup_simulator_status_not_installed
+            is WakeUpProxyState.AssociatedLaunchBlocked ->
+                R.string.wakeup_simulator_status_launch_blocked
+            is WakeUpProxyState.UpdateAvailable -> R.string.wakeup_simulator_status_update_available
+            is WakeUpProxyState.Normal -> R.string.wakeup_simulator_status_normal
+            WakeUpProxyState.Conflict -> R.string.wakeup_helper_status_conflict
+            is WakeUpProxyState.PermissionMismatch ->
+                R.string.wakeup_helper_status_permission_mismatch
+        },
+    )
+    val dotColor = simulatorStatusDotColor(proxyState)
+
+    SettingsListItem(
+        title = stringResource(R.string.wakeup_helper_app_name),
+        supporting = subtitle,
+        onClick = onItemClick,
+        shapeIndex = shapeIndex,
+        shapeCount = shapeCount,
+        leading = {
+            OpticalIconSlot {
+                WakeUpIconWithStatusDot(dotColor = dotColor)
+            }
+        },
+        trailing = {
+            when (proxyState) {
+                WakeUpProxyState.Checking -> {
+                    LoadingIndicator(
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+
+                WakeUpProxyState.NotInstalled -> {
+                    IconButton(
+                        onClick = if (downloadInProgress) onCancelDownload else onDownloadAndInstall,
+                        modifier = Modifier.offset(x = 8.dp),
+                    ) {
+                        OpticalIcon(
+                            imageVector = when {
+                                downloadInProgress -> Icons.Rounded.Close
+                                downloadState is WakeUpProxyDownloadState.ReadyToInstall ->
+                                    Icons.Rounded.SystemUpdateAlt
+                                else -> Icons.Rounded.Download
+                            },
+                            contentDescription = stringResource(
+                                when {
+                                    downloadInProgress -> R.string.wakeup_helper_action_cancel_download
+                                    downloadState is WakeUpProxyDownloadState.ReadyToInstall ->
+                                        R.string.wakeup_helper_action_install_now
+                                    else -> R.string.wakeup_helper_action_download_install
+                                },
+                            ),
+                        )
+                    }
+                }
+
+                is WakeUpProxyState.UpdateAvailable -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = when {
+                                downloadInProgress -> onCancelDownload
+                                downloadState is WakeUpProxyDownloadState.ReadyToInstall ->
+                                    onDownloadAndInstall
+                                else -> onUpdateHelper
+                            },
+                        ) {
+                            OpticalIcon(
+                                imageVector = when {
+                                    downloadInProgress -> Icons.Rounded.Close
+                                    else -> Icons.Rounded.SystemUpdateAlt
+                                },
+                                contentDescription = stringResource(
+                                    when {
+                                        downloadInProgress ->
+                                            R.string.wakeup_helper_action_cancel_download
+                                        downloadState is WakeUpProxyDownloadState.ReadyToInstall ->
+                                            R.string.wakeup_helper_action_install_now
+                                        else -> R.string.wakeup_helper_action_update_helper
+                                    },
+                                ),
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Switch(
+                            checked = wakeUpItemEnabled,
+                            onCheckedChange = onToggleWakeUp,
+                            colors = AppSwitchDefaults.colors(
+                                containerColor = MaterialTheme.colorScheme.surfaceBright,
+                            ),
+                        )
+                    }
+                }
+
+                is WakeUpProxyState.Normal,
+                is WakeUpProxyState.AssociatedLaunchBlocked,
+                -> {
+                    Switch(
+                        checked = wakeUpItemEnabled,
+                        onCheckedChange = onToggleWakeUp,
+                        colors = AppSwitchDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.surfaceBright,
+                        ),
+                    )
+                }
+
+                WakeUpProxyState.Conflict,
+                is WakeUpProxyState.PermissionMismatch,
+                -> {
+                    IconButton(
+                        onClick = onUninstallConflictingApp,
+                        modifier = Modifier.offset(x = 8.dp),
+                    ) {
+                        OpticalIcon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(
+                                if (proxyState is WakeUpProxyState.PermissionMismatch) {
+                                    R.string.wakeup_helper_action_uninstall_mismatched
+                                } else {
+                                    R.string.wakeup_helper_action_uninstall_original
+                                },
+                            ),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun WakeUpIconWithStatusDot(
+    dotColor: Color,
+) {
+    Box(
+        modifier = Modifier.size(28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        WakeUpLogoIcon()
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+    }
+}
+
+@Composable
+private fun simulatorStatusDotColor(proxyState: WakeUpProxyState): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val warningYellow = if (dark) WarningDotDark else WarningDotLight
+    return when (proxyState) {
+        is WakeUpProxyState.Normal -> successColors().container
+        is WakeUpProxyState.UpdateAvailable,
+        is WakeUpProxyState.AssociatedLaunchBlocked,
+        -> warningYellow
+        WakeUpProxyState.NotInstalled,
+        WakeUpProxyState.Conflict,
+        is WakeUpProxyState.PermissionMismatch,
+        -> MaterialTheme.colorScheme.error
+        WakeUpProxyState.Checking -> MaterialTheme.colorScheme.outline
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WakeUpProxyHelperCard(
-    proxyState: WakeUpProxyState,
+private fun WakeUpProxyDownloadStatusCard(
     downloadState: WakeUpProxyDownloadState,
-    onDownloadAndInstall: () -> Unit,
+    onInstallNow: () -> Unit,
     onRedownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onOpenReleasePage: () -> Unit,
-    onUninstallConflictingApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val success = successColors()
-
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceBright,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OpticalIconSlot { WakeUpLogoIcon() }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.wakeup_helper_app_name),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
+            when (downloadState) {
+                WakeUpProxyDownloadState.FetchingRelease -> {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
                     )
                     Text(
-                        text = stringResource(R.string.wakeup_helper_app_role),
+                        text = stringResource(R.string.wakeup_helper_fetching_release),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                when (proxyState) {
-                    WakeUpProxyState.Installed -> AppTag(
-                        text = stringResource(R.string.wakeup_helper_status_installed),
-                        leadingIcon = Icons.Rounded.CheckCircle,
-                        containerColor = success.container,
-                        contentColor = success.content,
-                        iconScale = OpticalIconScale.Small,
-                    )
 
-                    WakeUpProxyState.NotInstalled -> AppTag(
-                        text = stringResource(R.string.wakeup_helper_status_not_installed),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    WakeUpProxyState.SignatureMismatch -> AppTag(
-                        text = stringResource(R.string.wakeup_helper_status_conflict),
-                        leadingIcon = Icons.Rounded.ErrorOutline,
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        iconScale = OpticalIconScale.Small,
-                    )
-                }
-            }
-
-            Text(
-                text = stringResource(
-                    when (proxyState) {
-                        WakeUpProxyState.NotInstalled -> R.string.wakeup_helper_guide_not_installed
-                        WakeUpProxyState.SignatureMismatch -> R.string.wakeup_helper_guide_conflict
-                        WakeUpProxyState.Installed -> R.string.wakeup_helper_guide_installed
-                    },
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Text(
-                text = stringResource(R.string.wakeup_helper_coexist_warning),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (proxyState == WakeUpProxyState.SignatureMismatch) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-
-            if (proxyState != WakeUpProxyState.SignatureMismatch) {
-                when (downloadState) {
-                    WakeUpProxyDownloadState.FetchingRelease -> {
+                is WakeUpProxyDownloadState.Downloading -> {
+                    val fraction = if (downloadState.totalBytes > 0L) {
+                        (downloadState.downloadedBytes.toFloat() / downloadState.totalBytes)
+                            .coerceIn(0f, 1f)
+                    } else {
+                        null
+                    }
+                    if (fraction != null) {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape),
+                        )
+                    } else {
                         LinearProgressIndicator(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(CircleShape),
                         )
-                        Text(
-                            text = stringResource(R.string.wakeup_helper_fetching_release),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-
-                    is WakeUpProxyDownloadState.Downloading -> {
-                        val fraction = if (downloadState.totalBytes > 0L) {
-                            (downloadState.downloadedBytes.toFloat() / downloadState.totalBytes)
-                                .coerceIn(0f, 1f)
-                        } else {
-                            null
-                        }
-                        if (fraction != null) {
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape),
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape),
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.wakeup_helper_downloading_progress,
-                                Formatter.formatShortFileSize(context, downloadState.downloadedBytes),
-                                Formatter.formatShortFileSize(context, downloadState.totalBytes),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    is WakeUpProxyDownloadState.Verifying -> {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(CircleShape),
-                        )
-                        Text(
-                            text = stringResource(R.string.wakeup_helper_verifying),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    is WakeUpProxyDownloadState.ReadyToInstall -> {
-                        Text(
-                            text = stringResource(
-                                R.string.wakeup_helper_ready_to_install,
-                                downloadState.asset.fileName,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-
-                    is WakeUpProxyDownloadState.Failed -> {
-                        Text(
-                            text = stringResource(downloadState.reason.messageRes()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-
-                    WakeUpProxyDownloadState.Idle -> Unit
+                    Text(
+                        text = stringResource(
+                            R.string.wakeup_helper_downloading_progress,
+                            Formatter.formatShortFileSize(context, downloadState.downloadedBytes),
+                            Formatter.formatShortFileSize(context, downloadState.totalBytes),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+
+                is WakeUpProxyDownloadState.Verifying -> {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape),
+                    )
+                    Text(
+                        text = stringResource(R.string.wakeup_helper_verifying),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                is WakeUpProxyDownloadState.ReadyToInstall -> {
+                    Text(
+                        text = stringResource(
+                            R.string.wakeup_helper_ready_to_install,
+                            downloadState.asset.fileName,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                is WakeUpProxyDownloadState.Failed -> {
+                    Text(
+                        text = stringResource(downloadState.reason.messageRes()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                WakeUpProxyDownloadState.Idle -> Unit
             }
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                when (proxyState) {
-                    WakeUpProxyState.SignatureMismatch -> {
+                when (downloadState) {
+                    WakeUpProxyDownloadState.FetchingRelease,
+                    is WakeUpProxyDownloadState.Downloading,
+                    is WakeUpProxyDownloadState.Verifying,
+                    -> {
+                        AppFilledTonalButton(
+                            text = stringResource(R.string.wakeup_helper_action_cancel_download),
+                            leadingIcon = Icons.Rounded.Close,
+                            onClick = onCancelDownload,
+                        )
+                    }
+
+                    is WakeUpProxyDownloadState.ReadyToInstall -> {
                         AppButton(
-                            text = stringResource(R.string.wakeup_helper_action_uninstall_original),
-                            leadingIcon = Icons.Rounded.DeleteOutline,
-                            onClick = onUninstallConflictingApp,
+                            text = stringResource(R.string.wakeup_helper_action_install_now),
+                            leadingIcon = Icons.Rounded.SystemUpdateAlt,
+                            onClick = onInstallNow,
+                        )
+                        AppTextButton(
+                            text = stringResource(R.string.wakeup_helper_action_redownload),
+                            leadingIcon = Icons.Rounded.Refresh,
+                            onClick = onRedownload,
+                        )
+                    }
+
+                    is WakeUpProxyDownloadState.Failed -> {
+                        AppFilledTonalButton(
+                            text = stringResource(R.string.wakeup_helper_action_redownload),
+                            leadingIcon = Icons.Rounded.Refresh,
+                            onClick = onRedownload,
                         )
                         AppTextButton(
                             text = stringResource(R.string.wakeup_helper_action_open_release),
@@ -566,91 +756,28 @@ private fun WakeUpProxyHelperCard(
                         )
                     }
 
-                    WakeUpProxyState.NotInstalled -> {
-                        when (downloadState) {
-                            WakeUpProxyDownloadState.FetchingRelease,
-                            is WakeUpProxyDownloadState.Downloading,
-                            is WakeUpProxyDownloadState.Verifying,
-                            -> {
-                                AppFilledTonalButton(
-                                    text = stringResource(R.string.wakeup_helper_action_cancel_download),
-                                    leadingIcon = Icons.Rounded.Close,
-                                    onClick = onCancelDownload,
-                                )
-                            }
-
-                            is WakeUpProxyDownloadState.ReadyToInstall -> {
-                                AppButton(
-                                    text = stringResource(R.string.wakeup_helper_action_install_now),
-                                    leadingIcon = Icons.Rounded.SystemUpdateAlt,
-                                    onClick = onDownloadAndInstall,
-                                )
-                                AppTextButton(
-                                    text = stringResource(R.string.wakeup_helper_action_redownload),
-                                    leadingIcon = Icons.Rounded.Refresh,
-                                    onClick = onRedownload,
-                                )
-                            }
-
-                            WakeUpProxyDownloadState.Idle,
-                            is WakeUpProxyDownloadState.Failed,
-                            -> {
-                                AppButton(
-                                    text = stringResource(R.string.wakeup_helper_action_download_install),
-                                    leadingIcon = Icons.Rounded.Download,
-                                    onClick = onDownloadAndInstall,
-                                )
-                                AppTextButton(
-                                    text = stringResource(R.string.wakeup_helper_action_open_release),
-                                    leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    onClick = onOpenReleasePage,
-                                )
-                            }
-                        }
-                    }
-
-                    WakeUpProxyState.Installed -> {
-                        when (downloadState) {
-                            WakeUpProxyDownloadState.FetchingRelease,
-                            is WakeUpProxyDownloadState.Downloading,
-                            is WakeUpProxyDownloadState.Verifying,
-                            -> {
-                                AppFilledTonalButton(
-                                    text = stringResource(R.string.wakeup_helper_action_cancel_download),
-                                    leadingIcon = Icons.Rounded.Close,
-                                    onClick = onCancelDownload,
-                                )
-                            }
-
-                            is WakeUpProxyDownloadState.ReadyToInstall -> {
-                                AppFilledTonalButton(
-                                    text = stringResource(R.string.wakeup_helper_action_install_now),
-                                    leadingIcon = Icons.Rounded.SystemUpdateAlt,
-                                    onClick = onDownloadAndInstall,
-                                )
-                            }
-
-                            WakeUpProxyDownloadState.Idle,
-                            is WakeUpProxyDownloadState.Failed,
-                            -> {
-                                AppFilledTonalButton(
-                                    text = stringResource(R.string.wakeup_helper_action_redownload),
-                                    leadingIcon = Icons.Rounded.Download,
-                                    onClick = onRedownload,
-                                )
-                                AppTextButton(
-                                    text = stringResource(R.string.wakeup_helper_action_open_release),
-                                    leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    onClick = onOpenReleasePage,
-                                )
-                            }
-                        }
-                    }
+                    WakeUpProxyDownloadState.Idle -> Unit
                 }
             }
         }
     }
 }
+
+private fun simulationDetailEnter(
+    userToggledMaster: Boolean,
+    animationsEnabled: Boolean,
+): EnterTransition = if (userToggledMaster && animationsEnabled) {
+    expandVertically(expandFrom = Alignment.Top) + fadeIn()
+} else {
+    EnterTransition.None
+}
+
+private fun simulationDetailExit(animationsEnabled: Boolean): ExitTransition =
+    if (animationsEnabled) {
+        shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
+    } else {
+        ExitTransition.None
+    }
 
 private fun WakeUpProxyDownloadFailure.messageRes(): Int = when (this) {
     WakeUpProxyDownloadFailure.Network -> R.string.wakeup_helper_error_network
