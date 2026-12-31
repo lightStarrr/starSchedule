@@ -11,6 +11,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        WakeUpProxyProvider.markProcessWarmed();
         WakeUpProxyProvider.notifySystem(this);
         Intent launchIntent = getPackageManager().getLaunchIntentForPackage(SOURCE_PACKAGE);
         if (launchIntent == null) {

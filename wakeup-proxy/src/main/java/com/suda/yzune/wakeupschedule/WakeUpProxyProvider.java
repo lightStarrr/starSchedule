@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -28,19 +29,32 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class WakeUpProxyProvider extends ContentProvider {
+    public static final int PROXY_VERSION = 2;
+
     private static final String TAG = "WakeUpProxyProvider";
     private static final String SOURCE_AUTHORITY = "com.star.schedule.export";
     private static final String[] COLUMNS = {"code", "data"};
     private static final long CACHE_TTL_MS = 500L;
     private static final long SOURCE_TIMEOUT_MS = 400L;
+    private static final long PING_TIMEOUT_MS = 500L;
+    private static final long COLD_START_WINDOW_MS = 3_000L;
+    private static final long RETRY_EXIT_DELAY_MS = 150L;
     private static final int MAX_SNAPSHOTS = 16;
     private static final int MAX_SOURCE_THREADS = 4;
     private static final int MAX_SOURCE_QUEUE = 16;
     private static final Uri REFRESH_URI =
             Uri.parse("content://com.suda.yzune.wakeupschedule.provider/refresh");
+    private static final Uri SOURCE_PING_URI =
+            Uri.parse("content://" + SOURCE_AUTHORITY + "/ping");
+
+    // 用来区分本次探测是「刚被冷启动唤醒」还是「进程原本就在运行」，辅助主应用校验关联启动是否生效。
+    private static final long PROCESS_CREATED_AT_MS = SystemClock.elapsedRealtime();
+    private static final AtomicBoolean PROCESS_WARMED = new AtomicBoolean(false);
+    private static final AtomicBoolean EXIT_SCHEDULED = new AtomicBoolean(false);
 
     // ponytail: a small process-local snapshot is enough; persistence would make stale data harder to reason about.
     private static final ConcurrentHashMap<String, Snapshot> SNAPSHOTS = new ConcurrentHashMap<>();
@@ -73,11 +87,20 @@ public final class WakeUpProxyProvider extends ContentProvider {
         return true;
     }
 
+    public static void markProcessWarmed() {
+        PROCESS_WARMED.set(true);
+    }
+
     @Override
     public Cursor query(Uri uri, String[] projection, String selection,
                         String[] selectionArgs, String sortOrder) {
         List<String> segments = uri.getPathSegments();
         String path = segments.isEmpty() ? "" : segments.get(0);
+        if ("star_probe".equals(path)) {
+            boolean coldOnly = segments.size() > 1 && "cold".equals(segments.get(1));
+            return handleProbe(coldOnly);
+        }
+        PROCESS_WARMED.set(true);
         if ("refresh".equals(path)) {
             return null;
         }
@@ -116,6 +139,97 @@ public final class WakeUpProxyProvider extends ContentProvider {
         Log.w(TAG, "实时取源失败，无可用快照 path=" + uri.getPath() + " reason="
                 + response.reason + " costMs=" + (SystemClock.elapsedRealtime() - startedAt));
         return fallback(path);
+    }
+
+    private Cursor handleProbe(boolean coldOnly) {
+        boolean firstRequest = !PROCESS_WARMED.getAndSet(true);
+        boolean coldStart = firstRequest
+                && (SystemClock.elapsedRealtime() - PROCESS_CREATED_AT_MS <= COLD_START_WINDOW_MS);
+        if (coldOnly && !coldStart) {
+            Log.d(TAG, "冷启动探测命中运行中进程，返回 retry 并准备退出进程");
+            scheduleProcessExit();
+            return oneRow(0, buildProbeJson("retry", false, "unknown"));
+        }
+        String sourceStatus = probeSourceAccess();
+        Log.d(TAG, "探活响应 coldOnly=" + coldOnly + " coldStart=" + coldStart
+                + " version=" + PROXY_VERSION + " sourceStatus=" + sourceStatus);
+        return oneRow(0, buildProbeJson("ok", coldStart, sourceStatus));
+    }
+
+    private String probeSourceAccess() {
+        CancellationSignal cancellation = new CancellationSignal();
+        Future<String> future;
+        try {
+            future = SOURCE_EXECUTOR.submit(() -> probeSourceOnce(cancellation));
+        } catch (RejectedExecutionException error) {
+            return "unreachable";
+        }
+        try {
+            return future.get(PING_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException error) {
+            cancellation.cancel();
+            future.cancel(true);
+            return "unreachable";
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            cancellation.cancel();
+            future.cancel(true);
+            return "unreachable";
+        } catch (CancellationException error) {
+            return "unreachable";
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof SecurityException) {
+                return "permission_denied";
+            }
+            return "unreachable";
+        }
+    }
+
+    private String probeSourceOnce(CancellationSignal cancellation) {
+        Context context = getContext();
+        if (context == null) {
+            return "unreachable";
+        }
+        ContentResolver resolver = context.getContentResolver();
+        try (Cursor source = resolver.query(
+                SOURCE_PING_URI, null, null, null, null, cancellation)) {
+            if (source == null || !source.moveToFirst()) {
+                return "unreachable";
+            }
+            int codeColumn = source.getColumnIndex("code");
+            int dataColumn = source.getColumnIndex("data");
+            if (codeColumn < 0 || dataColumn < 0) {
+                return "unreachable";
+            }
+            int code = source.getInt(codeColumn);
+            String data = source.getString(dataColumn);
+            if (code == 0 && data != null && data.contains("\"ok\":true")) {
+                return "ok";
+            }
+            return "unreachable";
+        } catch (SecurityException error) {
+            return "permission_denied";
+        } catch (Exception error) {
+            Log.w(TAG, "反查主应用 ping 失败", error);
+            return "unreachable";
+        }
+    }
+
+    private static void scheduleProcessExit() {
+        if (!EXIT_SCHEDULED.compareAndSet(false, true)) {
+            return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(
+                () -> Process.killProcess(Process.myPid()),
+                RETRY_EXIT_DELAY_MS
+        );
+    }
+
+    private static String buildProbeJson(String status, boolean coldStart, String sourceStatus) {
+        return "{\"status\":\"" + status
+                + "\",\"proxyVersion\":" + PROXY_VERSION
+                + ",\"coldStart\":" + coldStart
+                + ",\"sourceStatus\":\"" + sourceStatus + "\"}";
     }
 
     private SourceResponse readSourceWithRetry(Uri uri, String path) {

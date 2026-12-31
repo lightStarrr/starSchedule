@@ -71,6 +71,7 @@ class ScheduleExportProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor? = when (uri.pathSegments.firstOrNull()) {
+        "ping" -> oneRow("{\"ok\":true}")
         "has_init" -> oneRow(
             queryWithSimulation(disabled = "{\"has_init\":false}", fallback = "{\"has_init\":false}") {
                 "{\"has_init\":true}"
